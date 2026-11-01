@@ -1,0 +1,8 @@
+config.json
+scrip_master_cache.csv
+.buildenv/
+build/
+dist/
+*.spec
+__pycache__/
+RANGE.exe_extracted/

@@ -1,0 +1,965 @@
+# Decompiled with PyLingual (https://pylingual.io)
+# Internal filename: 'levels_desk_app.py'
+# Bytecode version: 3.12.0rc2 (3531)
+# Source timestamp: 1970-01-01 00:00:00 UTC (0)
+
+"""\nLevels Desk — Yearly / Half-yearly / Quarterly / Monthly / Weekly / Daily level tables for ANY instrument:\nNSE/BSE indices, NSE stocks, MCX commodity futures. Live price highlight, BDP/WDP, ADR zone.\n\nRun:   python levels_desk_app.py            → http://localhost:8765\n       python levels_desk_app.py --native   → own desktop window (pip install pywebview)\n       python levels_desk_app.py --check    → prints instrument counts + a test fetch, no UI\nInstall once:  pip install nicegui pandas requests yfinance\n\nData\n  Primary : Dhan API v2 (history + live price, all three segments incl. MCX). Needs config.json:\n            {\"client_id\": \"...\", \"access_token\": \"...\"}   — created by the app on first run if missing.\n  Fallback: Yahoo Finance for index / stocks when Dhan is not configured (no MCX on Yahoo).\n  Instrument lists: Dhan scrip master CSV (public), cached locally for 1 day.\n"""
+from __future__ import annotations
+import sys
+import json
+import time
+import datetime as dt
+from dataclasses import dataclass, field
+from pathlib import Path
+import pandas as pd
+import requests
+FROZEN = getattr(sys, 'frozen', False)
+def _data_dir() -> Path:
+    """config/cache live next to the exe (or the .py); if that folder is missing or not writable, use LOCALAPPDATA/LevelsDesk"""
+    here = Path(sys.executable).resolve().parent if FROZEN else Path(__file__).resolve().parent
+    try:
+        here.mkdir(parents=True, exist_ok=True)
+        probe = here / '.write_test'
+        probe.write_text('ok')
+        probe.unlink()
+        return here
+    except Exception:
+        import os
+        alt = Path(os.environ.get('LOCALAPPDATA', str(Path.home()))) / 'LevelsDesk'
+        alt.mkdir(parents=True, exist_ok=True)
+        return alt
+HERE = _data_dir()
+CONFIG_FILE = HERE / 'config.json'
+CACHE_FILE = HERE / 'scrip_master_cache.csv'
+PORT = 8765
+LTP_EVERY_SEC = 30
+REFRESH_OPTS = {'Auto · Live 5 s': 5, 'Auto · 30 sec': 30, 'Auto · 1 min': 60, 'Auto · 5 min': 300, 'Auto · 15 min': 900, 'Auto · 30 min': 1800, 'Auto · 1 hour': 3600, 'Auto · Off': 0}
+HIST_EVERY_MIN = 15
+HOLIDAYS = set()
+TICK_DEFAULT = 0.05
+KCOEF = 0.00073
+BW_PCT = 0.382
+BW_KEEP = 2
+TFS = [('daily', 'Daily'), ('weekly', 'Weekly'), ('monthly', 'Monthly'), ('quarterly', 'Quarterly'), ('halfyearly', 'Half-yearly'), ('yearly', 'Yearly')]
+RATIOS = [0.618, 1.0, 1.272, 1.618, 2.618]
+SCRIP_MASTER_URL = 'https://images.dhan.co/api-data/api-scrip-master.csv'
+DHAN = 'https://api.dhan.co/v2'
+YAHOO_INDEX = {'NIFTY': '^NSEI', 'NIFTY 50': '^NSEI', 'BANKNIFTY': '^NSEBANK', 'NIFTY BANK': '^NSEBANK', 'FINNIFTY': 'NIFTY_FIN_SERVICE.NS', 'MIDCPNIFTY': 'NIFTY_MID_SELECT.NS', 'SENSEX': '^BSESN', 'BANKEX': 'BSE-BANK.BO', 'NIFTY IT': '^CNXIT', 'NIFTY AUTO': '^CNXAUTO', 'NIFTY FMCG': '^CNXFMCG', 'NIFTY PHARMA': '^CNXPHARMA', 'NIFTY METAL': '^CNXMETAL', 'NIFTY REALTY': '^CNXREALTY', 'NIFTY ENERGY': '^CNXENERGY', 'NIFTY INFRA': '^CNXINFRA', 'NIFTY MEDIA': '^CNXMEDIA', 'NIFTY PSU BANK': '^CNXPSUBANK', 'NIFTY NEXT 50': '^NSMIDCP', 'NIFTY 100': '^CNX100', 'NIFTY 500': '^CRSLDX', 'NIFTY MIDCAP 100': 'NIFTY_MIDCAP_100.NS', 'INDIA VIX': '^INDIAVIX'}
+def r05(x: float, tick: float) -> float:
+    return round(round(x / tick) * tick, 2)
+def compute(A, R, f, daily, sign, tick):
+    """8 columns of (outer, main, inner). Grey cells sit 38.2% of the way from the coloured level toward the neighbouring\n    coloured level (+K away from the anchor, −K toward it). Coloured levels that fall below zero are reflected through\n    zero, exactly as the site does — the grey cells then follow from the reflected values."""
+    lad = [0, f, 0.236, 0.382, 0.618, 1.0, 1.272, 1.618, 2.618, 4.236]
+    K = A * KCOEF
+    mains = [abs(A + sign * R * r) for r in lad]
+    out = []
+    for i in range(1, 9):
+        m = mains[i]
+        k = K if not daily or i == 2 else 0.0
+        if i == 2:
+            o = m + sign * k
+            n = m - sign * k
+        else:
+            o = m + 0.382 * (mains[i + 1] - m) + sign * k
+            if i == 1:
+                n = m + 0.764 * (mains[0] - m) - sign * k
+            else:
+                n = m + 0.382 * (mains[i - 1] - m) - sign * k
+        out.append((r05(o, tick), r05(m, tick), r05(n, tick)))
+    return out
+@dataclass
+class TFLevels:
+    key: str
+    name: str
+    anchor: float
+    rng: float
+    high: float
+    low: float
+    f: float
+    period_start: str
+    period_end: str
+    up: list = field(default_factory=list)
+    dn: list = field(default_factory=list)
+    bdp: float | None = None
+    wdp: float | None = None
+@dataclass
+class Instrument:
+    group: str
+    label: str
+    security_id: str
+    exchange_segment: str
+    instrument: str
+    symbol: str
+    tick: float = TICK_DEFAULT
+    expiry: str = ''
+    yahoo: str = ''
+def period_key(d: pd.Timestamp, tf: str):
+    if tf == 'daily':
+        return d.date()
+    else:
+        if tf == 'weekly':
+            return (d.isocalendar().year, d.isocalendar().week)
+        else:
+            if tf == 'monthly':
+                return (d.year, d.month)
+            else:
+                if tf == 'quarterly':
+                    return (d.year, (d.month - 1) // 3)
+                else:
+                    if tf == 'halfyearly':
+                        return (d.year, (d.month - 1) // 6)
+                    else:
+                        return d.year
+def is_trading_day(d: dt.date) -> bool:
+    return d.weekday() < 5 and d.isoformat() not in HOLIDAYS
+def sheet_date_for(today: dt.date) -> dt.date:
+    d = today
+    while not is_trading_day(d):
+        d -= dt.timedelta(days=1)
+    return d
+AUTH_URL = 'https://auth.dhan.co/app/generateAccessToken'
+class Dhan:
+    """Dhan API v2 with TOTP auto-login.\n    Safety rule: after ONE failed login the app never retries by itself (Dhan rate-limits failed TOTP logins);\n    a new attempt happens only when the user clicks Connect or re-saves the login details."""
+    def __init__(self, cfg: dict):
+        self.cfg = cfg
+        self.h = {'Content-Type': 'application/json', 'Accept': 'application/json'}
+        self.connected = False
+        self.client_name = ''
+        self.expiry = None
+        self.last_error = ''
+        self.auth_failed = False
+        self.log = []
+        self._apply(cfg.get('access_token', ''), cfg.get('token_expiry', ''))
+    def _log(self, msg: str):
+        self.log.append(f'{dt.datetime.now():%H:%M:%S}  {msg}')
+        self.log = self.log[(-12):]
+    def _apply(self, token: str, expiry: str):
+        self.h['access-token'] = token or ''
+        self.h['client-id'] = str(self.cfg.get('client_id', ''))
+        try:
+            self.expiry = dt.datetime.fromisoformat(expiry) if expiry else None
+        except Exception:
+            self.expiry = None
+    def has_creds(self) -> bool:
+        c = self.cfg
+        return bool(c.get('client_id')) and bool(c.get('pin')) and bool(c.get('totp_secret'))
+    def ok(self) -> bool:
+        return self.connected and bool(self.h.get('access-token'))
+    @staticmethod
+    def _json(r):
+        try:
+            return r.json() if r.content else {}
+        except Exception:
+            return {'errorMessage': (r.text or '')[:200]}
+    def verify(self) -> bool:
+        """is the current token accepted? (no login here)"""
+        if not self.h.get('access-token'):
+            self.connected = False
+            return False
+        try:
+            r = requests.get(f'{DHAN}/profile', headers=self.h, timeout=10)
+            if r.status_code == 200:
+                j = self._json(r)
+                self.client_name = j.get('dhanClientName') or str(j.get('dhanClientId', ''))
+                self.connected = True
+                exp = j.get('tokenValidity')
+                if exp:
+                    try:
+                        self.expiry = dt.datetime.strptime(exp, '%d/%m/%Y %H:%M')
+                    except Exception:
+                        pass
+                self._log(f'token verified for {self.client_name}')
+                return True
+            self._log(f'token rejected (HTTP {r.status_code})')
+            self.connected = False
+            return False
+        except Exception as e:
+            self.last_error = str(e)
+            self._log(f'verify error: {e}')
+            self.connected = False
+            return False
+    def login(self) -> bool:
+        """Client ID + PIN + TOTP → new 24 h token. Called ONLY on user action."""
+        if not self.has_creds():
+            self.last_error = 'Client ID, PIN and TOTP secret are required'
+            return False
+        try:
+            import pyotp
+            secret = self.cfg['totp_secret'].replace(' ', '').upper()
+            code = pyotp.TOTP(secret).now()
+            r = requests.post(AUTH_URL, params={'dhanClientId': str(self.cfg['client_id']).strip(), 'pin': str(self.cfg['pin']).strip(), 'totp': code}, timeout=15)
+            j = self._json(r)
+            tok = j.get('accessToken')
+            if r.status_code != 200 or not tok:
+                self.last_error = str(j.get('errorMessage') or j.get('message') or j.get('errorCode') or f'HTTP {r.status_code}')
+                self.connected = False
+                self.auth_failed = True
+                self._log(f'login FAILED: {self.last_error}')
+                return False
+            exp = j.get('expiryTime') or ''
+            try:
+                expiry = dt.datetime.fromisoformat(str(exp).replace('Z', '').replace(' ', 'T'))
+            except Exception:
+                expiry = dt.datetime.now() + dt.timedelta(hours=24)
+            self.cfg['access_token'] = tok
+            self.cfg['token_expiry'] = expiry.isoformat()
+            save_config(self.cfg)
+            self._apply(tok, expiry.isoformat())
+            self.client_name = j.get('dhanClientName', '') or self.client_name
+            self.connected = True
+            self.last_error = ''
+            self.auth_failed = False
+            self._log(f'login OK, token valid till {expiry:%d %b %H:%M}')
+            return True
+        except Exception as e:
+            self.last_error = f'{type(e).__name__}: {e}'
+            self.connected = False
+            self.auth_failed = True
+            self._log(f'login error: {self.last_error}')
+            return False
+    def ensure(self, allow_login: bool) -> bool:
+        """keep a valid token. allow_login=True only on user action or a scheduled renewal when the last login succeeded."""
+        near_expiry = self.expiry is not None and self.expiry - dt.datetime.now() < dt.timedelta(minutes=30)
+        if not near_expiry and self.verify():
+            return True
+        else:
+            if allow_login and self.has_creds() and (not self.auth_failed):
+                return self.login()
+            else:
+                return False
+    def disconnect(self):
+        self.connected = False
+        self.h['access-token'] = ''
+        self.expiry = None
+        self.cfg['access_token'] = ''
+        self.cfg['token_expiry'] = ''
+        save_config(self.cfg)
+        self._log('disconnected')
+    def _post(self, path, body, timeout):
+        r = requests.post(f'{DHAN}{path}', headers=self.h, json=body, timeout=timeout)
+        if r.status_code in [401, 403]:
+            self.connected = False
+            self._log(f'API {path} → HTTP {r.status_code}: token no longer valid')
+            raise RuntimeError('Dhan session expired — click Connect')
+        else:
+            r.raise_for_status()
+            return self._json(r)
+    def history(self, ins: Instrument, years: int=3) -> pd.DataFrame:
+        to = dt.date.today()
+        frm = to - dt.timedelta(days=365 * years)
+        body = {'securityId': ins.security_id, 'exchangeSegment': ins.exchange_segment, 'instrument': ins.instrument, 'expiryCode': 0, 'oi': False, 'fromDate': frm.isoformat(), 'toDate': to.isoformat()}
+        j = self._post('/charts/historical', body, 30)
+        if not j.get('close'):
+            raise RuntimeError(f"Dhan returned no history for {ins.label}: {j.get('errorMessage') or j}")
+        else:
+            idx = pd.to_datetime(pd.Series(j['timestamp']), unit='s', utc=True).dt.tz_convert('Asia/Kolkata').dt.tz_localize(None).dt.normalize()
+            df = pd.DataFrame({'Open': j['open'], 'High': j['high'], 'Low': j['low'], 'Close': j['close']}, index=idx)
+            return df[~df.index.duplicated(keep='last')].sort_index()
+    def quote(self, ins: Instrument) -> dict:
+        j = self._post('/marketfeed/ohlc', {ins.exchange_segment: [int(ins.security_id)]}, 15)
+        d = j.get('data', {}).get(ins.exchange_segment, {}).get(str(ins.security_id)) or {}
+        if 'last_price' not in d:
+            raise RuntimeError(f'Dhan quote empty for {ins.label}')
+        else:
+            o = d.get('ohlc') or {}
+            return {'ltp': float(d['last_price']), 'open': float(o.get('open') or 0) or None, 'high': float(o.get('high') or 0) or None, 'low': float(o.get('low') or 0) or None}
+def load_config() -> dict:
+    default = {'client_id': '', 'pin': '', 'totp_secret': '', 'access_token': '', 'token_expiry': '', 'auto_connect': True}
+    if CONFIG_FILE.exists():
+        try:
+            return {**default, **json.loads(CONFIG_FILE.read_text())}
+        except Exception:
+            return default
+    try:
+        save_config(default)
+    except Exception:
+        pass
+    return default
+def save_config(cfg: dict):
+    CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(json.dumps(cfg, indent=2))
+def load_scrip_master() -> pd.DataFrame:
+    if CACHE_FILE.exists() and time.time() - CACHE_FILE.stat().st_mtime < 86400:
+        return pd.read_csv(CACHE_FILE, low_memory=False)
+    else:
+        df = pd.read_csv(SCRIP_MASTER_URL, low_memory=False)
+        df.to_csv(CACHE_FILE, index=False)
+        return df
+def col(df, *names):
+    for n in names:
+        if n in df.columns:
+            return n
+    raise KeyError(names)
+def build_instruments(df: pd.DataFrame, all_expiries: bool=False) -> dict[str, list[Instrument]]:
+    exch = col(df, 'SEM_EXM_EXCH_ID', 'EXCH_ID')
+    seg = col(df, 'SEM_SEGMENT', 'SEGMENT')
+    sid = col(df, 'SEM_SMST_SECURITY_ID', 'SECURITY_ID')
+    iname = col(df, 'SEM_INSTRUMENT_NAME', 'INSTRUMENT')
+    tsym = col(df, 'SEM_TRADING_SYMBOL', 'SYMBOL_NAME')
+    csym = col(df, 'SEM_CUSTOM_SYMBOL', 'DISPLAY_NAME')
+    tick = col(df, 'SEM_TICK_SIZE', 'TICK_SIZE')
+    series = col(df, 'SEM_SERIES', 'SERIES')
+    expc = col(df, 'SEM_EXPIRY_DATE', 'SM_EXPIRY_DATE')
+    out = {'INDEX': [], 'STOCKS': [], 'FUTURES': [], 'COMMODITY': []}
+    def tk(v):
+        try:
+            t = float(v)
+            if t <= 0:
+                return TICK_DEFAULT
+            else:
+                if t >= 1:
+                    t = t / 100.0
+                return t
+        except Exception:
+            return TICK_DEFAULT
+    idx = df[(df[iname].astype(str).str.upper() == 'INDEX') & df[exch].astype(str).str.upper().isin(['NSE', 'BSE'])]
+    for _, r in idx.iterrows():
+        name = str(r[csym] if pd.notna(r[csym]) else r[tsym]).strip()
+        ex = str(r[exch]).upper()
+        out['INDEX'].append(Instrument('INDEX', f'{name}  ·  {ex}', str(r[sid]), 'IDX_I', 'INDEX', name, tk(r[tick]), yahoo=YAHOO_INDEX.get(name.upper(), '')))
+    eq = df[(df[exch].astype(str).str.upper() == 'NSE') & (df[iname].astype(str).str.upper() == 'EQUITY') & (df[series].astype(str).str.upper() == 'EQ')]
+    for _, r in eq.iterrows():
+        sym = str(r[tsym]).strip()
+        name = str(r[csym] if pd.notna(r[csym]) else sym).strip()
+        out['STOCKS'].append(Instrument('STOCKS', f'{sym}  ·  {name}', str(r[sid]), 'NSE_EQ', 'EQUITY', sym, tk(r[tick]), yahoo=f'{sym}.NS'))
+    under_f = col(df, 'SM_SYMBOL_NAME', 'UNDERLYING_SYMBOL', 'SEM_TRADING_SYMBOL')
+    def underlying(r):
+        u = r[under_f]
+        if pd.notna(u) and str(u).strip():
+            return str(u).strip().upper()
+        else:
+            return str(r[tsym]).split('-')[0].split(' ')[0].strip().upper()
+    fut = df[df[exch].astype(str).str.upper().isin(['NSE', 'BSE']) & df[iname].astype(str).str.upper().isin(['FUTIDX', 'FUTSTK'])].copy()
+    if not fut.empty:
+        fut['_exp'] = pd.to_datetime(fut[expc], errors='coerce')
+        fut = fut[fut['_exp'] >= pd.Timestamp(dt.date.today())].sort_values('_exp')
+        fut['_und'] = fut.apply(underlying, axis=1)
+        if not all_expiries:
+            fut = fut.drop_duplicates(subset=[exch, '_und'], keep='first')
+        for _, r in fut.iterrows():
+            name = str(r[csym] if pd.notna(r[csym]) else r[tsym]).strip()
+            ex = str(r[exch]).upper()
+            out['FUTURES'].append(Instrument('FUTURES', f'{name}  ·  {ex}', str(r[sid]), 'NSE_FNO' if ex == 'NSE' else 'BSE_FNO', str(r[iname]).upper(), r['_und'], tk(r[tick]), expiry=str(r['_exp'].date())))
+    mcx = df[(df[exch].astype(str).str.upper() == 'MCX') & (df[iname].astype(str).str.upper() == 'FUTCOM')].copy()
+    if not mcx.empty:
+        mcx['_exp'] = pd.to_datetime(mcx[expc], errors='coerce')
+        mcx = mcx[mcx['_exp'] >= pd.Timestamp(dt.date.today())].sort_values('_exp')
+        mcx['_und'] = mcx.apply(underlying, axis=1)
+        if not all_expiries:
+            mcx = mcx.drop_duplicates(subset=['_und'], keep='first')
+        for _, r in mcx.iterrows():
+            name = str(r[csym] if pd.notna(r[csym]) else r[tsym]).strip()
+            out['COMMODITY'].append(Instrument('COMMODITY', name, str(r[sid]), 'MCX_COMM', 'FUTCOM', r['_und'], tk(r[tick]), expiry=str(r['_exp'].date())))
+    for k in out:
+        out[k].sort(key=lambda i: i.label)
+    return out
+class DataSource:
+    def __init__(self, dhan: Dhan | None):
+        self.dhan = dhan
+        self.ins = None
+        self.df = None
+        self.ltp = None
+        self.today_open = None
+        self.today_high = None
+        self.today_low = None
+        self.prev_close = None
+        self.today_date = None
+        self.sheet_date = None
+        self.hist_at = None
+        self.ltp_at = None
+        self.error = ''
+        self.source = ''
+    def use_dhan(self) -> bool:
+        return self.dhan is not None and self.dhan.ok()
+    def load_history(self):
+        ins = self.ins
+        if self.use_dhan():
+            self.df = self.dhan.history(ins)
+            self.source = 'Dhan'
+        else:
+            if not ins.yahoo:
+                raise RuntimeError('Dhan not configured and no Yahoo ticker for this instrument (MCX needs Dhan).')
+            else:
+                import yfinance as yf
+                df = yf.download(ins.yahoo, period='3y', interval='1d', progress=False, auto_adjust=False)
+                if df.empty:
+                    raise RuntimeError(f'no Yahoo history for {ins.yahoo}')
+                else:
+                    df.columns = [c[0] if isinstance(c, tuple) else c for c in df.columns]
+                    df = df[['Open', 'High', 'Low', 'Close']].dropna()
+                    df.index = pd.to_datetime(df.index).tz_localize(None).normalize()
+                    self.df = df
+                    self.source = 'Yahoo'
+        self.hist_at = dt.datetime.now()
+    def load_ltp(self):
+        ins = self.ins
+        # new session → drop yesterday's open/high/low so the day low (and FR) restart from today's prints
+        today = dt.date.today()
+        if self.today_date != today:
+            self.today_open = None
+            self.today_high = self.today_low = None
+            self.today_date = today
+        if self.use_dhan():
+            q = self.dhan.quote(ins)
+            self.ltp = q['ltp']
+            if q['open']:
+                self.today_open = q['open']
+            if q['high'] and q['low']:
+                    self.today_high, self.today_low = (q['high'], q['low'])
+        else:
+            import yfinance as yf
+            t = yf.Ticker(ins.yahoo)
+            px = None
+            try:
+                px = float(t.fast_info['last_price'])
+            except Exception:
+                pass
+            try:
+                fi = t.fast_info
+                lo, hi, op = (float(fi['day_low']), float(fi['day_high']), float(fi['open']))
+                if lo == lo and hi == hi and lo > 0:
+                    self.today_high, self.today_low = (hi, lo)
+                if op == op and op > 0:
+                    self.today_open = op
+            except Exception:
+                pass
+            if px is None or px != px:
+                m = t.history(period='1d', interval='1m')
+                if not m.empty:
+                    px = float(m['Close'].iloc[(-1)])
+                    self.today_open = float(m['Open'].iloc[0])
+                    self.today_high, self.today_low = (float(m['High'].max()), float(m['Low'].min()))
+            if px is None:
+                raise RuntimeError('no live price')
+            else:
+                self.ltp = px
+        # the feed's session low can lag the last trade; a fresh low must move FR immediately
+        if self.ltp is not None and self.today_low is not None:
+            self.today_low = min(self.today_low, self.ltp)
+            self.today_high = max(self.today_high or self.ltp, self.ltp)
+        self.ltp_at = dt.datetime.now()
+    def prev_period(self, sheet_date: dt.date, tf: str, back: int=1):
+        df = self.df
+        keys = df.index.map(lambda x: period_key(x, tf))
+        cur = period_key(pd.Timestamp(sheet_date), tf)
+        past = df[[k < cur for k in keys]]
+        for _ in range(back - 1):
+            if past.empty:
+                return
+            else:
+                drop = period_key(past.index[(-1)], tf)
+                past = past[[period_key(x, tf) != drop for x in past.index]]
+        if past.empty:
+            return
+        else:
+            last = period_key(past.index[(-1)], tf)
+            blk = past[[period_key(x, tf) == last for x in past.index]]
+            return dict(close=float(blk['Close'].iloc[(-1)]), high=float(blk['High'].max()), low=float(blk['Low'].min()), start=blk.index[0].date().isoformat(), end=blk.index[(-1)].date().isoformat())
+    def levels(self, sheet_date: dt.date) -> dict[str, TFLevels]:
+        self.sheet_date = sheet_date
+        out = {}
+        tick = self.ins.tick
+        for key, name in TFS:
+            p = self.prev_period(sheet_date, key)
+            if p:
+                f = 0.118 if key == 'daily' else 0.146
+                A, R = (round(p['close'], 2), round(p['high'] - p['low'], 2))
+                L = TFLevels(key, name, A, R, p['high'], p['low'], f, p['start'], p['end'])
+                L.up = compute(A, R, f, key == 'daily', 1, tick)
+                L.dn = compute(A, R, f, key == 'daily', (-1), tick)
+                bs, ws = ([], [])
+                for back in range(1, BW_KEEP + 1):
+                    q = self.prev_period(sheet_date, key, back)
+                    if q:
+                        rr = q['high'] - q['low']
+                        bs.append(r05(q['high'] - BW_PCT * rr, tick))
+                        ws.append(r05(q['low'] + BW_PCT * rr, tick))
+                L.bdp = max(bs) if bs else None
+                L.wdp = min(ws) if ws else None
+                out[key] = L
+        return out
+    def adr(self, sheet_date: dt.date):
+        df = self.df
+        tick = self.ins.tick
+        sdt = pd.Timestamp(sheet_date)
+        done = df[df.index < sdt]
+        rng = done['High'] - done['Low']
+        a5, a10 = (float(rng.tail(5).mean()), float(rng.tail(10).mean()))
+        if self.today_open:
+            op, src_ = (self.today_open, 'today\'s open')
+        else:
+            if sdt in df.index:
+                op, src_ = (float(df.loc[sdt, 'Open']), 'today\'s open')
+            else:
+                op, src_ = (float(done['Close'].iloc[(-1)]), 'proxy: last close (before open)')
+        self.prev_close = float(done['Close'].iloc[(-1)])
+        return dict(open=op, src=src_, adr5=a5, adr10=a10, h5=r05(op + a5 / 2, tick), l5=r05(op - a5 / 2, tick), h10=r05(op + a10 / 2, tick), l10=r05(op - a10 / 2, tick))
+    def period_low(self, tf: str) -> float | None:
+        """Lowest price so far in the CURRENT period of `tf` (day / week / month / quarter / half-year / year):
+        min of the period's daily bars in history, combined with today's live session low."""
+        if self.df is None or self.sheet_date is None:
+            return None
+        cur = period_key(pd.Timestamp(self.sheet_date), tf)
+        bars = self.df[[period_key(x, tf) == cur for x in self.df.index]]
+        lows = [float(bars['Low'].min())] if not bars.empty else []
+        # the live quote is always the latest session, i.e. the sheet date, so it belongs to every current period
+        if self.today_low is not None:
+            lows.append(self.today_low)
+        return min(lows) if lows else None
+    def full_range(self, L: TFLevels | None) -> float | None:
+        """FR (Full Range) = current period's low so far + previous period's range (`range` of that table).
+        Daily → day low, Weekly → week low, Monthly → month low, and so on.
+        Recomputed on every render, i.e. on every live-price tick, so it follows new period lows."""
+        if L is None:
+            return None
+        low = self.period_low(L.key)
+        if low is None:
+            return None
+        return r05(low + L.rng, self.ins.tick)
+    def fr_bracket(self, L: TFLevels | None):
+        """(i, UP[i], CB[i], UP[i+1]) for the two UP levels FR sits between; UP[i+1] is None above the last UP."""
+        fr = self.full_range(L)
+        if fr is None:
+            return None
+        ups = [u[1] for u in L.up]
+        for i, lo in enumerate(ups):
+            hi = ups[i + 1] if i + 1 < len(ups) else None
+            if lo <= fr and (hi is None or fr < hi):
+                return (i, lo, L.up[i][0], hi)
+        return None
+    def compulsory_range(self, L: TFLevels | None) -> float | None:
+        """CR (Compulsory Range) = FR + 50% of the table's range."""
+        fr = self.full_range(L)
+        if fr is None:
+            return None
+        return r05(fr + 0.5 * L.rng, self.ins.tick)
+    def cr_trigger(self, L: TFLevels | None) -> float | None:
+        """CB above the higher of the two UP levels FR sits between (above the last UP: that UP's own CB)."""
+        b = self.fr_bracket(L)
+        if b is None:
+            return None
+        i = b[0]
+        return L.up[i + 1][0] if b[3] is not None else L.up[i][0]
+    def cr_crossed(self, L: TFLevels | None) -> bool:
+        """True once the live price is above cr_trigger (CR turns purple)."""
+        t = self.cr_trigger(L)
+        return t is not None and self.ltp is not None and self.ltp > t
+CSS = '\n@import url(\'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap\');\n:root{--bg:#0b1220;--panel:#111a2e;--panel2:#16213a;--line:#223052;--ink:#e6ebf5;--mute:#8b96b3;--gold:#c9a227;\n      --up:#2e8b3d;--dn:#d0342c;--grey:#2a3553;--greyink:#c7cfe2;--anchor:#5b4bd6;--bdp:#1e88e5;--wdp:#fb8c00;--hl:#c9a227;--hl2:#ffffff}\nhtml,body{background:var(--bg)!important;color:var(--ink);font-family:Inter,Segoe UI,Roboto,sans-serif}\n.q-page{background:var(--bg)}\n.num{font-family:\'JetBrains Mono\',Consolas,monospace;font-variant-numeric:tabular-nums}\n.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px 10px;box-shadow:0 6px 24px rgba(0,0,0,.25)}\n.card h3{margin:0;font-size:13.5px;font-weight:600;color:#fff;white-space:nowrap;line-height:1.2}\n.cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 5px;line-height:1.4} .cardhead .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.meta{font-size:11px;color:var(--mute)} .meta b{color:var(--ink);font-weight:600}\ntable.lv{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed;margin:0}\ntable.lv td{padding:4px 2px;text-align:center;border-radius:4px;font-size:11.5px;white-space:nowrap;letter-spacing:-.01em}\ntable.lv td.rl{text-align:right;padding-right:6px;color:var(--mute);font-size:11px;font-weight:500;width:58px}\ntable.lv td.ratio{color:var(--gold);font-weight:600;font-size:10.5px;background:transparent} table.lv td.ratio.rr{background:var(--dn);color:#fff}\ntable.lv td.g{background:var(--grey);color:var(--greyink)}\ntable.lv td.up{background:var(--up);color:#fff;font-weight:700} table.lv td.dn{background:var(--dn);color:#fff;font-weight:700}\ntable.lv td.an{background:var(--anchor);color:#fff;font-weight:700}\ntable.lv td.bd{background:var(--bdp);color:#fff;font-weight:700} table.lv td.wd{background:var(--wdp);color:#fff;font-weight:700}\ntable.lv td.hl{background:var(--hl)!important;color:#111!important;box-shadow:0 0 0 2px #fff inset}\ntable.lv td.hb,table.lv td.hw{background:var(--hl2)!important;color:#111!important}\n.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%} @media (max-width:1100px){.grid2{grid-template-columns:1fr}}\n.legend span{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;margin-right:6px}\n.ltp{font-family:\'JetBrains Mono\',monospace;font-size:30px;font-weight:600;line-height:1} .chg{font-family:\'JetBrains Mono\',monospace;font-size:14px}\n.pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--mute)}\n.q-field--dark .q-field__control{background:#16213a}\n.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0 2px}\n.topbar .q-btn{font-size:11.5px;font-weight:600;letter-spacing:.02em;text-transform:none;min-height:28px;padding:0 10px}\n.topbar .q-field{width:160px} .topbar .q-field__native{font-size:12px}\n.brand{font-size:13px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}\n.brand small{display:block;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute);margin-top:2px}\n.conn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--ink)}\n.conn .dot{width:8px;height:8px;border-radius:50%;background:#f87171;box-shadow:0 0 0 3px rgba(248,113,113,.18)} .conn.on .dot{background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.18)}\n.hero{display:flex;flex-direction:column;gap:6px;width:100%}\n.hero .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}\n.hero .ltpline{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}\n.hero .name{font-size:18px;font-weight:700;color:#fff;letter-spacing:-.01em;line-height:1.1}\n.hero .sub{font-size:12px;color:var(--mute)}\n.hero .lv{font-size:22px;font-weight:700;color:#fff;line-height:1} .hero .lc{font-size:13px;font-weight:600}\n.kv{display:grid;grid-template-columns:repeat(11,1fr);gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}\n.kv div{padding:5px 9px;border-right:1px solid var(--line);background:var(--panel2);min-width:0}\n.kv div:last-child{border-right:0}\n.kv .k{display:block;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.kv .v{font-size:12.5px;font-weight:600;color:#fff;white-space:nowrap}\n.kv .bd .v{color:#6fb4f5} .kv .wd .v{color:#ffb35c} .kv .fr .v,.meta b.fr{color:#4ade80} .kv .cr .v,.meta b.cr{color:#c084fc} .kv .crw .v,.meta b.crw{color:#fff}\n@media (max-width:1400px){.kv{grid-template-columns:repeat(6,1fr)} .kv div{border-bottom:1px solid var(--line)} .kv div:nth-child(6n){border-right:0} .kv div:nth-last-child(-n+5){border-bottom:0}}\n.legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%;margin-top:4px;padding:0 12px;box-sizing:border-box}\n.legend span{display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:4px 0;font-size:11px;color:var(--mute);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}\n.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;flex:0 0 auto}\n@media (max-width:1400px){.legend{grid-template-columns:repeat(2,1fr)} .legend span{white-space:normal;text-align:left}}\n.tsel{display:flex;flex-wrap:wrap;gap:4px;align-items:center} .tsel .lbl{font-size:11px;color:var(--mute);margin-right:4px}\n.tsel .q-btn{font-size:11px;min-height:24px;padding:0 9px;text-transform:none;font-weight:600}\n.selrow{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;width:100%} @media (max-width:1100px){.selrow{grid-template-columns:1fr 1fr}}\n'
+def fmt(x):
+    return '—' if x is None else f'{x:,.2f}'
+def table_html(L: TFLevels, ltp, red_ratio: int | None = None) -> str:
+    cells = [('an', 0, L.anchor)]
+    for i in range(8):
+        uo, um, ui_ = L.up[i]
+        do, dm, di = L.dn[i]
+        cells += [('cb', i, uo), ('up', i, um), ('sp', i, ui_), ('rs', i, di), ('dn', i, dm), ('ds', i, do)]
+    hl = set()
+    if ltp:
+        below = max((c for c in cells if c[2] <= ltp), key=lambda c: c[2], default=None)
+        above = min((c for c in cells if c[2] >= ltp), key=lambda c: c[2], default=None)
+        for c in [below, above]:
+            if c:
+                hl.add(c[:2])
+        lo_b = below[2] if below else (-1000000000000.0)
+        hi_a = above[2] if above else 1000000000000.0
+        if L.bdp is not None and (L.bdp <= ltp and L.bdp > lo_b or (L.bdp >= ltp and L.bdp < hi_a)):
+                hl.add(('bdp', 0))
+        if L.wdp is not None and (L.wdp <= ltp and L.wdp > lo_b or (L.wdp >= ltp and L.wdp < hi_a)):
+                hl.add(('wdp', 0))
+    nb = min(cells, key=lambda c: abs(c[2] - L.bdp))[:2] if L.bdp is not None else None
+    nw = min(cells, key=lambda c: abs(c[2] - L.wdp))[:2] if L.wdp is not None else None
+    def td(kind, i, val, cls):
+        extra = ' hl' if (kind, i) in hl else ' hb' if (kind, i) == nb else ' hw' if (kind, i) == nw else ''
+        return f'<td class=\"num {cls}{extra}\">{fmt(val)}</td>'
+    ratios = [L.f, 0.236, 0.382] + RATIOS
+    h = '<table class=\"lv\"><tr><td class=\"rl\">ratio</td>' + ''.join((f"<td class=\"ratio{(' rr' if j == red_ratio else '')}\">{r:.3f}</td>" for j, r in enumerate(ratios))) + '</tr>'
+    h += '<tr><td class=\"rl\">CB</td>' + ''.join((td('cb', i, L.up[i][0], 'g') for i in range(8))) + '</tr>'
+    h += '<tr><td class=\"rl\">UP</td>' + ''.join((td('up', i, L.up[i][1], 'up') for i in range(8))) + '</tr>'
+    h += '<tr><td class=\"rl\">Support</td>' + ''.join((td('sp', i, L.up[i][2], 'g') for i in range(8))) + '</tr>'
+    h += f"<tr><td class=\"rl\">anchor</td><td colspan=\"8\" class=\"num an{(' hl' if ('an', 0) in hl else '')}\">{fmt(L.anchor)}</td></tr>"
+    h += '<tr><td class=\"rl\">Resis</td>' + ''.join((td('rs', i, L.dn[i][2], 'g') for i in range(8))) + '</tr>'
+    h += '<tr><td class=\"rl\">Down</td>' + ''.join((td('dn', i, L.dn[i][1], 'dn') for i in range(8))) + '</tr>'
+    h += '<tr><td class=\"rl\">DS</td>' + ''.join((td('ds', i, L.dn[i][0], 'g') for i in range(8))) + '</tr>'
+    hb = ' hb' if ('bdp', 0) in hl else ''
+    hw = ' hw' if ('wdp', 0) in hl else ''
+    h += f'<tr><td class=\"rl\">BDP / WDP</td><td class=\"bd\">BDP</td><td colspan=\"3\" class=\"num bd{hb}\">{fmt(L.bdp)}</td><td class=\"wd\">WDP</td><td colspan=\"3\" class=\"num wd{hw}\">{fmt(L.wdp)}</td></tr></table>'
+    return h
+def main_ui():
+    # ***<module>.main_ui: Failure: Different bytecode
+    from nicegui import ui
+    cfg = load_config()
+    if cfg.get('auto_refresh') and cfg['auto_refresh'] not in REFRESH_OPTS:
+            cfg['auto_refresh'] = 'Auto · 30 sec'
+    dhan = Dhan(cfg)
+    groups_cache = {}
+    @ui.page('/')
+    def page():
+        """one independent session (widgets, instrument, timers) per browser tab / window"""
+        src = DataSource(dhan)
+        state = {'sheet_date': None, 'levels': {}, 'adr': None, 'groups': groups_cache, 'busy': False}
+        widgets = {}
+        def load_master():
+            if state['groups']:
+                return
+            else:
+                try:
+                    state['groups'].update(build_instruments(load_scrip_master(), all_expiries=False))
+                    src.error = ''
+                except Exception as e:
+                    src.error = f'instrument list: {e}'
+                    state['groups'].update({'INDEX': [Instrument('INDEX', 'NIFTY 50  ·  NSE', '13', 'IDX_I', 'INDEX', 'NIFTY 50', yahoo='^NSEI')], 'STOCKS': [], 'FUTURES': [], 'COMMODITY': []})
+        def refresh_history():
+            if not src.ins:
+                return
+            else:
+                try:
+                    src.load_history()
+                    today = dt.date.today()
+                    state['sheet_date'] = sheet_date_for(today)
+                    state['levels'] = src.levels(state['sheet_date'])
+                    state['adr'] = src.adr(state['sheet_date'])
+                    src.error = ''
+                except Exception as e:
+                    src.error = f'history: {e}'
+                render()
+        def refresh_ltp():
+            if not src.ins:
+                return
+            else:
+                # new trading day while the app stays open → rebuild periods now, else today's low mixes with yesterday's sheet
+                if state['sheet_date'] and sheet_date_for(dt.date.today()) != state['sheet_date']:
+                    refresh_history()
+                try:
+                    src.load_ltp()
+                    src.error = ''
+                    if state['sheet_date']:
+                        state['adr'] = src.adr(state['sheet_date'])
+                except Exception as e:
+                    src.error = f'live price: {e}'
+                render()
+        def select_instrument(group: str, key):
+            if key is None or state['busy']:
+                return None
+            else:
+                state['busy'] = True
+                for g in ['INDEX', 'STOCKS', 'FUTURES', 'COMMODITY']:
+                    if g != group:
+                        widgets['sel'][g].set_value(None)
+                state['busy'] = False
+                ins = next((i for i in state['groups'][group] if i.label == key), None)
+                if not ins:
+                    return
+                else:
+                    src.ins = ins
+                    src.df = None
+                    src.ltp = None
+                    src.today_open = None
+                    src.today_high = src.today_low = None
+                    state['levels'] = {}
+                    state['adr'] = None
+                    base = ins.label.split('  ·  ')[0].strip()
+                    ex = ins.exchange_segment.split('_')[0] if ins.group != 'INDEX' else ins.label.split('  ·  ')[(-1)].strip()
+                    if ins.group == 'STOCKS':
+                        base = ins.label.split('  ·  ')[(-1)].strip() + f' ({ins.symbol})'
+                    if ins.group in ['FUTURES', 'COMMODITY']:
+                        base = base.replace(' FUT', ' FUTURE') if base.endswith(' FUT') else base
+                    widgets['title'].set_text(f'{base} ({ex})')
+                    widgets['sheet'].set_text(f"Expiry: {dt.date.fromisoformat(ins.expiry).strftime('%d-%m-%Y')}" if ins.expiry else '')
+                    refresh_history()
+                    refresh_ltp()
+        def render():
+            # ***<module>.main_ui.render: Failure: Compilation Error
+            if 'tiles' not in widgets:
+                return
+            else:
+                ltp = src.ltp
+                widgets['ltp'].set_text(fmt(ltp) if ltp else '')
+                if ltp and src.prev_close:
+                    ch = ltp - src.prev_close
+                    pc = ch / src.prev_close * 100
+                    widgets['chg'].set_text(f'{ch:+,.2f} ({pc:+.2f}%)')
+                    widgets['chg'].style(f"color:{('#4ade80' if ch >= 0 else '#f87171')}")
+                else:
+                    widgets['chg'].set_text('')
+                sd = state['sheet_date']
+                if sd and 'brandsub' in widgets:
+                        note = '' if is_trading_day(dt.date.today()) else ' · last working day'
+                        widgets['brandsub'].set_text(f"Sheet {sd.strftime('%a %d %b %Y')}{note} · data: {src.source or '—'}")
+                ins = src.ins
+                a = state['adr']
+                D = state['levels'].get('daily')
+                fr = src.full_range(D)
+                def cell(k, v, cls=''):
+                    return f'<div class=\"{cls}\"><span class=\"k\">{k}</span><span class=\"v num\">{v}</span></div>'
+                adr_txt = f"{a['adr5']:,.0f} <span style=\"color:var(--mute)\">/</span> {a['adr10']:,.0f}" if a else '—'
+                widgets['tiles'].set_content('' if not ins else '<div class=\"kv\">' + cell('Prev close', fmt(src.prev_close)) + cell('Prev high', fmt(D.high) if D else '—') + cell('Prev low', fmt(D.low) if D else '—') + cell('Prev range', fmt(D.rng) if D else '—') + cell('<span title="Full Range = day low + prev range">FR</span>', fmt(fr), 'fr') + cell('<span title="Compulsory Range = FR + 50% of range; purple once the live price is above the CB of the higher UP that FR sits under">CR</span>', fmt(src.compulsory_range(D)), 'cr' if src.cr_crossed(D) else 'crw') + cell('Day low', fmt(src.today_low)) + cell('Day high', fmt(src.today_high)) + cell('ADR 5 / 10', adr_txt) + cell('Day BDP', fmt(D.bdp) if D else '—', 'bd') + cell('Day WDP', fmt(D.wdp) if D else '—', 'wd') + '</div>')
+                if 'brandsub' in widgets and src.error:
+                        widgets['brandsub'].set_text(widgets['brandsub'].text + f'  ·  ⚠ {src.error}')
+                for key, _ in TFS:
+                    L = state['levels'].get(key)
+                    if key not in widgets:
+                        continue
+                    else:
+                        if not L:
+                            widgets[key]['meta'].set_content('<span class=\"meta\">select an instrument</span>')
+                            widgets[key]['table'].set_content('')
+                        else:
+                            p_low = src.period_low(key)
+                            low_name = {'daily': 'Day', 'weekly': 'Week', 'monthly': 'Month', 'quarterly': 'Quarter', 'halfyearly': 'Half-year', 'yearly': 'Year'}[key]
+                            fr_txt = f" · FR <b class=\"num fr\" title=\"{low_name} low {fmt(p_low)} + range {fmt(L.rng)}\">{fmt(src.full_range(L))}</b>"
+                            br = src.fr_bracket(L)
+                            if br is None:
+                                cr_tip = 'FR is below the first UP level'
+                            else:
+                                where = f"between UP {fmt(br[1])} and UP {fmt(br[3])}" if br[3] is not None else f"above the last UP {fmt(br[1])}"
+                                cr_tip = f"FR {where}; price {fmt(src.ltp)} " + ('above' if src.cr_crossed(L) else 'not above') + f" higher CB {fmt(src.cr_trigger(L))}"
+                            cr_tip += f" · CR = FR + 50% of range {fmt(L.rng)}"
+                            fr_txt += f" · CR <b class=\"num {('cr' if src.cr_crossed(L) else 'crw')}\" title=\"{cr_tip}\">{fmt(src.compulsory_range(L))}</b>"
+                            widgets[key]['meta'].set_content(f"<span class=\"meta\">anchor <b class=\"num\">{fmt(L.anchor)}</b> · range <b class=\"num\">{fmt(L.rng)}</b>{fr_txt} · H <b class=\"num\">{fmt(L.high)}</b> · L <b class=\"num\">{fmt(L.low)}</b> · f <b>{L.f:.3f}</b> · {(L.period_start if L.period_start == L.period_end else L.period_start + ' → ' + L.period_end)}</span>")
+                            red = br[0] if br is not None and src.cr_crossed(L) else None
+                            widgets[key]['table'].set_content(table_html(L, ltp, red))
+                a = state['adr']
+                if 'adr' in widgets:
+                    widgets['adr'].set_content('' if not a else f"<table class=\"lv\"><tr><td class=\"rl\">ADR</td><td class=\"ratio\">Open</td><td class=\"num g\">{fmt(a['open'])}</td><td class=\"ratio\">H5</td><td class=\"num dn\">{fmt(a['h5'])}</td><td class=\"ratio\">H10</td><td class=\"num dn\">{fmt(a['h10'])}</td><td class=\"ratio\">ADR5</td><td class=\"num g\">{fmt(a['adr5'])}</td></tr><tr><td class=\"rl\"></td><td class=\"ratio\"></td><td></td><td class=\"ratio\">L5</td><td class=\"num up\">{fmt(a['l5'])}</td><td class=\"ratio\">L10</td><td class=\"num up\">{fmt(a['l10'])}</td><td class=\"ratio\">ADR10</td><td class=\"num g\">{fmt(a['adr10'])}</td></tr></table>")
+        def conn_render():
+            if 'conn' not in widgets:
+                return
+            else:
+                on = dhan.ok()
+                exp = dhan.expiry.strftime('%d %b %H:%M') if dhan.expiry else '—'
+                who = dhan.client_name or str(cfg.get('client_id', '')) or '—'
+                txt = 'Dhan connected · ' + who + ' · token till ' + exp if on else 'Dhan disconnected' + (' · ' + dhan.last_error if dhan.last_error else '')
+                widgets['conn'].set_content(f"<span class=\"conn {('on' if on else '')}\"><span class=\"dot\"></span>{txt}</span>")
+                widgets['btnconn'].set_text('Disconnect' if on else 'Connect')
+                widgets['btnconn'].props(f"color={('red' if on else 'green')}")
+        def do_connect():
+            if dhan.ok():
+                dhan.disconnect()
+                ui.notify('Disconnected from Dhan. Index/stocks continue on Yahoo.', type='warning')
+            else:
+                if not dhan.has_creds():
+                    settings_dialog()
+                    return
+                else:
+                    dhan.auth_failed = False
+                    if dhan.ensure(allow_login=True):
+                        ui.notify(f'Connected to Dhan as {dhan.client_name}', type='positive')
+                    else:
+                        ui.notify(f'Dhan login failed: {dhan.last_error}. Check PIN / TOTP secret, then Connect again. (Wait a few minutes if Dhan reports too many requests.)', type='negative', timeout=10000)
+            conn_render()
+            if src.ins:
+                refresh_history()
+                refresh_ltp()
+        def keep_alive():
+            """every 10 min: re-verify; renew only if the previous login succeeded (never loop on a bad PIN)"""
+            was = dhan.ok()
+            if dhan.h.get('access-token') or (dhan.has_creds() and cfg.get('auto_connect', True)):
+                dhan.ensure(allow_login=cfg.get('auto_connect', True) and (not dhan.auth_failed))
+            if was != dhan.ok():
+                conn_render()
+                render()
+        def apply_tables():
+            shown = set(cfg.get('tables_shown', [k for k, _ in TFS]))
+            for key, _ in TFS:
+                widgets['cards'][key].set_visibility(key in shown)
+                widgets['tbtn'][key].props(f"color={('amber' if key in shown else 'grey-9')} text-color={('black' if key in shown else 'grey-5')}")
+        def toggle_table(key):
+            shown = set(cfg.get('tables_shown', [k for k, _ in TFS]))
+            if key == '__all__':
+                shown = {k for k, _ in TFS}
+            else:
+                if key == '__none__':
+                    shown = set()
+                else:
+                    if key in shown:
+                        shown.discard(key)
+                    else:
+                        shown.add(key)
+            cfg['tables_shown'] = [k for k, _ in TFS if k in shown]
+            save_config(cfg)
+            apply_tables()
+        def set_auto(label):
+            secs = REFRESH_OPTS.get(label, 30)
+            cfg['auto_refresh'] = label
+            save_config(cfg)
+            t = widgets.get('ltp_timer')
+            if t:
+                if secs > 0:
+                    t.interval = secs
+                    t.activate()
+                else:
+                    t.deactivate()
+            if secs > 0:
+                refresh_ltp()
+        def settings_dialog():
+            # ***<module>.main_ui.settings_dialog: Failure: Compilation Error
+            with ui.dialog() as d:
+                with ui.card().classes('w-[480px]'):
+                    ui.label('Dhan API login').classes('text-lg font-semibold')
+                    ui.label('Client ID + PIN + TOTP secret generate a 24-hour token; the app renews it before expiry. Enable TOTP in Dhan Web → DhanHQ Trading APIs and paste the secret shown beside the QR code. Stored only in config.json on this machine.').classes('meta')
+                    cid = ui.input('Client ID', value=str(cfg.get('client_id', ''))).classes('w-full')
+                    pin = ui.input('PIN', value=str(cfg.get('pin', '')), password=True, password_toggle_button=True).classes('w-full')
+                    sec = ui.input('TOTP secret (base32, from the QR code)', value=cfg.get('totp_secret', ''), password=True, password_toggle_button=True).classes('w-full')
+                    auto = ui.checkbox('Connect automatically on start and keep connected', value=cfg.get('auto_connect', True))
+                    ui.separator().classes('my-1')
+                    ui.label('Locked out by \'too many attempts\'? Generate a token on Dhan Web (DhanHQ Trading APIs → Access Token) and paste it here — it works immediately, no TOTP login needed.').classes('meta')
+                    manual = ui.input('Access token from Dhan Web (optional)', password=True, password_toggle_button=True).classes('w-full')
+                    def use_manual():
+                        # ***<module>.main_ui.settings_dialog.use_manual: Failure: Different bytecode
+                        tok = manual.value.strip()
+                        if not tok:
+                            ui.notify('Paste a token first', type='warning')
+                            return
+                        else:
+                            cfg['client_id'] = cid.value.strip()
+                            save_config(cfg)
+                            dhan.cfg = cfg
+                            cfg['access_token'] = tok
+                            cfg['token_expiry'] = (dt.datetime.now() + dt.timedelta(hours=24)).isoformat()
+                            save_config(cfg)
+                            dhan._apply(tok, cfg['token_expiry'])
+                            dhan.auth_failed = False
+                            dhan.last_error = ''
+                            if dhan.verify():
+                                d.close()
+                                ui.notify(f'Connected with the pasted token as {dhan.client_name}', type='positive')
+                                conn_render()
+                                if src.ins:
+                                    refresh_history()
+                                    refresh_ltp()
+                            else:
+                                ui.notify('Dhan rejected that token — copy it again from Dhan Web.', type='negative')
+                    ui.button('Use pasted token', on_click=use_manual).props('flat color=green dense')
+                    ui.label('Recent events').classes('meta mt-2')
+                    ui.html('<pre style=\'font-size:11px;color:#c7cfe2;white-space:pre-wrap;margin:0\'>' + ('\n'.join(dhan.log[(-6):]) or '—') + '</pre>')
+                    def save(connect: bool):
+                        # ***<module>.main_ui.settings_dialog.save: Failure: Different bytecode
+                        cfg['client_id'] = cid.value.strip()
+                        cfg['pin'] = pin.value.strip()
+                        cfg['totp_secret'] = sec.value.strip().replace(' ', '')
+                        cfg['auto_connect'] = auto.value
+                        save_config(cfg)
+                        dhan.cfg = cfg
+                        dhan.h['client-id'] = cfg['client_id']
+                        dhan.auth_failed = False
+                        dhan.last_error = ''
+                        d.close()
+                        if connect:
+                            # do_connect() toggles, so mark the session down first to force a (re)login
+                            dhan.connected = False
+                            do_connect()
+                        else:
+                            conn_render()
+                    with ui.row().classes('justify-end w-full gap-2'):
+                        ui.button('Cancel', on_click=d.close).props('flat')
+                        ui.button('Save', on_click=lambda: save(False)).props('flat color=amber')
+                        ui.button('Save & connect', on_click=lambda: save(True)).props('color=green')
+            d.open()
+        # ***<module>.main_ui.page: Failure: Compilation Error
+        ui.add_head_html(f'<style>{CSS}</style>')
+        ui.query('body').style('background:#0b1220')
+        load_master()
+        opts = {g: [i.label for i in state['groups'].get(g, [])] for g in ['INDEX', 'STOCKS', 'FUTURES', 'COMMODITY']}
+        with ui.column().classes('w-full max-w-[1600px] mx-auto p-3 gap-3'):
+            with ui.element('div').classes('topbar'):
+                with ui.column().classes('gap-0'):
+                    ui.html('<div class=\"brand\">Levels Desk</div>')
+                    widgets['brandsub'] = ui.label('Fib period levels · BDP / WDP · ADR zones').classes('sub')
+                with ui.row().classes('items-center gap-2'):
+                    widgets['conn'] = ui.html('')
+                    widgets['btnconn'] = ui.button('Connect', on_click=do_connect).props('unelevated color=green dense no-caps')
+                    ui.button('Login details', on_click=settings_dialog).props('flat color=amber dense no-caps')
+                    widgets['auto'] = ui.select(list(REFRESH_OPTS), value=cfg.get('auto_refresh', 'Auto · 30 sec'), on_change=lambda e: set_auto(e.value)).props('dark outlined dense options-dense').tooltip('Auto-refresh interval')
+                    ui.button(icon='refresh', on_click=lambda: (setattr(dhan, 'last_error', ''), conn_render(), refresh_history(), refresh_ltp())).props('unelevated round color=amber dense text-color=black size=sm').tooltip('Refresh history + price')
+            with ui.element('div').classes('card w-full'):
+                widgets['sel'] = {}
+                with ui.element('div').classes('selrow'):
+                    for g, lab in [('INDEX', f"INDEX  ·  NSE & BSE  ({len(opts['INDEX'])})"), ('STOCKS', f"STOCKS  ·  NSE  ({len(opts['STOCKS'])})"), ('FUTURES', f"FUTURES  ·  NSE & BSE  ({len(opts['FUTURES'])})"), ('COMMODITY', f"COMMODITY  ·  MCX  ({len(opts['COMMODITY'])})")]:
+                        widgets['sel'][g] = ui.select(opts[g], label=lab, with_input=True, clearable=True, on_change=lambda e, g=g: select_instrument(g, e.value)).props('dark outlined dense')
+            with ui.element('div').classes('card w-full'):
+                with ui.element('div').classes('hero'):
+                    with ui.element('div').classes('top'):
+                        with ui.element('div').classes('ltpline'):
+                            widgets['title'] = ui.label('Choose an instrument').classes('name')
+                            widgets['sheet'] = ui.label('').classes('sub')
+                            widgets['ltp'] = ui.label('').classes('lv num')
+                            widgets['chg'] = ui.label('').classes('lc num')
+                        with ui.element('div').classes('tsel'):
+                            ui.html('<span class=\"lbl\">Tables</span>')
+                            widgets['tbtn'] = {}
+                            shown = set(cfg.get('tables_shown', [k for k, _ in TFS]))
+                            for key, name in TFS:
+                                widgets['tbtn'][key] = ui.button(name, on_click=lambda e, k=key: toggle_table(k)).props(f"dense unelevated no-caps color={('amber' if key in shown else 'grey-9')} text-color={('black' if key in shown else 'grey-5')}")
+                            ui.button('All', on_click=lambda: toggle_table('__all__')).props('dense flat no-caps color=amber')
+                            ui.button('None', on_click=lambda: toggle_table('__none__')).props('dense flat no-caps color=amber')
+                    widgets['tiles'] = ui.html('')
+            widgets['cards'] = {}
+            with ui.element('div').classes('grid2'):
+                for key, name in TFS:
+                    with ui.element('div').classes('card w-full') as card:
+                        widgets['cards'][key] = card
+                        with ui.element('div').classes('cardhead'):
+                            ui.html(f'<h3>{name}</h3>')
+                            meta = ui.html('')
+                        table = ui.html('')
+                        widgets[key] = {'meta': meta, 'table': table}
+                        if key == 'daily':
+                            ui.separator().classes('my-1')
+                            widgets['adr'] = ui.html('')
+            ui.html('<div class=\"legend foot\"><span title=\"the two cells nearest to the live price\"><i style=\"background:var(--hl)\"></i>nearest level below / above price</span><span title=\"grid cell closest to the BDP and to the WDP value\"><i style=\"background:#fff\"></i>cell nearest to BDP / WDP</span><span title=\"BDP = previous High − 38.2% of range; highest of the last 2 periods\"><i style=\"background:var(--bdp)\"></i>BDP = High − 38.2% range</span><span title=\"WDP = previous Low + 38.2% of range; lowest of the last 2 periods\"><i style=\"background:var(--wdp)\"></i>WDP = Low + 38.2% range</span></div>').classes('w-full')
+        dhan.last_error = ''
+        if dhan.h.get('access-token') or dhan.has_creds():
+            dhan.ensure(allow_login=bool(cfg.get('auto_connect', True)))
+        conn_render()
+        apply_tables()
+        if not dhan.ok():
+            ui.notify('Not connected to Dhan' + (f': {dhan.last_error}' if dhan.last_error else '') + ' — index/stocks use Yahoo meanwhile; MCX needs Dhan.', type='warning', timeout=8000)
+        ui.timer(600, keep_alive)
+        nifty = next((i.label for i in state['groups']['INDEX'] if i.symbol.upper() in ['NIFTY 50', 'NIFTY']), None)
+        if nifty:
+            widgets['sel']['INDEX'].set_value(nifty)
+        secs0 = REFRESH_OPTS.get(cfg.get('auto_refresh', 'Auto · 30 sec'), LTP_EVERY_SEC)
+        widgets['ltp_timer'] = ui.timer(secs0 if secs0 > 0 else 30, refresh_ltp, active=secs0 > 0)
+        ui.timer(HIST_EVERY_MIN * 60, refresh_history)
+    def free_port(start):
+        import socket
+        for p in range(start, start + 20):
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s_:
+                try:
+                    s_.bind(('0.0.0.0', p))
+                    return p
+                except OSError:
+                    pass
+        return start
+    native = '--native' in sys.argv or (FROZEN and '--browser' not in sys.argv)
+    port = free_port(PORT)
+    if port != PORT:
+        print(f'Port {PORT} busy — using {port}.')
+    ui.run(title='Levels Desk', port=port, native=native, window_size=(1360, 900) if native else None, dark=True, reload=False, show=not native)
+def check():
+    print('Loading scrip master…')
+    g = build_instruments(load_scrip_master())
+    for k, v in g.items():
+        print(f'  {k:<10} {len(v):>6}   e.g. {[i.label for i in v[:3]]}')
+    cfg = load_config()
+    d = Dhan(cfg)
+    d.ensure(allow_login='--login' in sys.argv)
+    print('Dhan connected:', d.ok(), '|', d.client_name, '| error:', d.last_error or 'none')
+    for line in d.log:
+        print('   ', line)
+    ins = next((i for i in g['INDEX'] if i.symbol.upper() in ['NIFTY 50', 'NIFTY']), g['INDEX'][0] if g['INDEX'] else None)
+    if ins and d.ok():
+            src = DataSource(d)
+            src.ins = ins
+            src.load_history()
+            src.load_ltp()
+            print(f"{ins.label}: {len(src.df)} daily bars, last {src.df.index[(-1)].date()} close {src.df['Close'].iloc[(-1)]:.2f}, LTP {src.ltp}")
+            for k, L in src.levels(sheet_date_for(dt.date.today())).items():
+                print(f'  {k:<11} anchor {L.anchor:>10.2f} range {L.rng:>8.2f} low {fmt(src.period_low(k))} FR {fmt(src.full_range(L))} CR {fmt(src.compulsory_range(L))}{(' (crossed)' if src.cr_crossed(L) else '')} BDP {fmt(L.bdp)} WDP {fmt(L.wdp)}')
+if __name__ in {'__main__', '__mp_main__'}:
+    import multiprocessing
+    multiprocessing.freeze_support()
+    if '--check' in sys.argv:
+        check()
+    else:
+        main_ui()

@@ -1,0 +1,7 @@
+nicegui
+pandas
+requests
+yfinance
+pyotp
+pywebview
+pyinstaller
