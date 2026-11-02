@@ -544,7 +544,7 @@ class DataSource:
         """True once the live price is above cr_trigger (CR turns purple)."""
         t = self.cr_trigger(L)
         return t is not None and self.ltp is not None and self.ltp > t
-CSS = '\n@import url(\'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap\');\n:root{--bg:#0b1220;--panel:#111a2e;--panel2:#16213a;--line:#223052;--ink:#e6ebf5;--mute:#8b96b3;--gold:#c9a227;\n      --up:#2e8b3d;--dn:#d0342c;--grey:#2a3553;--greyink:#c7cfe2;--anchor:#5b4bd6;--bdp:#1e88e5;--wdp:#fb8c00;--hl:#c9a227;--hl2:#ffffff}\nhtml,body{background:var(--bg)!important;color:var(--ink);font-family:Inter,Segoe UI,Roboto,sans-serif}\n.q-page{background:var(--bg)}\n.num{font-family:\'JetBrains Mono\',Consolas,monospace;font-variant-numeric:tabular-nums}\n.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px 10px;box-shadow:0 6px 24px rgba(0,0,0,.25)}\n.card h3{margin:0;font-size:13.5px;font-weight:600;color:#fff;white-space:nowrap;line-height:1.2}\n.cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 5px;line-height:1.4} .cardhead .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.meta{font-size:11px;color:var(--mute)} .meta b{color:var(--ink);font-weight:600}\ntable.lv{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed;margin:0}\ntable.lv td{padding:4px 2px;text-align:center;border-radius:4px;font-size:11.5px;white-space:nowrap;letter-spacing:-.01em}\ntable.lv td.rl{text-align:right;padding-right:6px;color:var(--mute);font-size:11px;font-weight:500;width:58px}\ntable.lv td.ratio{color:var(--gold);font-weight:600;font-size:10.5px;background:transparent} table.lv td.ratio.rr{background:var(--dn);color:#fff}\ntable.lv td.g{background:var(--grey);color:var(--greyink)}\ntable.lv td.up{background:var(--up);color:#fff;font-weight:700} table.lv td.dn{background:var(--dn);color:#fff;font-weight:700}\ntable.lv td.an{background:var(--anchor);color:#fff;font-weight:700}\ntable.lv td.bd{background:var(--bdp);color:#fff;font-weight:700} table.lv td.wd{background:var(--wdp);color:#fff;font-weight:700}\ntable.lv td.hl{background:var(--hl)!important;color:#111!important;box-shadow:0 0 0 2px #fff inset}\ntable.lv td.hb,table.lv td.hw{background:var(--hl2)!important;color:#111!important}\n.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%} @media (max-width:1100px){.grid2{grid-template-columns:1fr}}\n.legend span{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;margin-right:6px}\n.ltp{font-family:\'JetBrains Mono\',monospace;font-size:30px;font-weight:600;line-height:1} .chg{font-family:\'JetBrains Mono\',monospace;font-size:14px}\n.pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--mute)}\n.q-field--dark .q-field__control{background:#16213a}\n.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0 2px}\n.topbar .q-btn{font-size:11.5px;font-weight:600;letter-spacing:.02em;text-transform:none;min-height:28px;padding:0 10px}\n.topbar .q-field{width:160px} .topbar .q-field__native{font-size:12px}\n.brand{font-size:13px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}\n.brand small{display:block;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute);margin-top:2px}\n.conn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--ink)}\n.conn .dot{width:8px;height:8px;border-radius:50%;background:#f87171;box-shadow:0 0 0 3px rgba(248,113,113,.18)} .conn.on .dot{background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.18)}\n.hero{display:flex;flex-direction:column;gap:6px;width:100%}\n.hero .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}\n.hero .ltpline{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}\n.hero .name{font-size:18px;font-weight:700;color:#fff;letter-spacing:-.01em;line-height:1.1}\n.hero .sub{font-size:12px;color:var(--mute)}\n.hero .lv{font-size:22px;font-weight:700;color:#fff;line-height:1} .hero .lc{font-size:13px;font-weight:600}\n.kv{display:grid;grid-template-columns:repeat(11,1fr);gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}\n.kv div{padding:5px 9px;border-right:1px solid var(--line);background:var(--panel2);min-width:0}\n.kv div:last-child{border-right:0}\n.kv .k{display:block;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.kv .v{font-size:12.5px;font-weight:600;color:#fff;white-space:nowrap}\n.kv .bd .v{color:#6fb4f5} .kv .wd .v{color:#ffb35c} .kv .fr .v,.meta b.fr{color:#4ade80} .kv .cr .v,.meta b.cr{color:#c084fc} .kv .crw .v,.meta b.crw{color:#fff}\n@media (max-width:1400px){.kv{grid-template-columns:repeat(6,1fr)} .kv div{border-bottom:1px solid var(--line)} .kv div:nth-child(6n){border-right:0} .kv div:nth-last-child(-n+5){border-bottom:0}}\n.legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%;margin-top:4px;padding:0 12px;box-sizing:border-box}\n.legend span{display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:4px 0;font-size:11px;color:var(--mute);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}\n.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;flex:0 0 auto}\n@media (max-width:1400px){.legend{grid-template-columns:repeat(2,1fr)} .legend span{white-space:normal;text-align:left}}\n.tsel{display:flex;flex-wrap:wrap;gap:4px;align-items:center} .tsel .lbl{font-size:11px;color:var(--mute);margin-right:4px}\n.tsel .q-btn{font-size:11px;min-height:24px;padding:0 9px;text-transform:none;font-weight:600}\n.selrow{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;width:100%} @media (max-width:1100px){.selrow{grid-template-columns:1fr 1fr}}\n'
+CSS = '\n@import url(\'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap\');\n:root{--bg:#0b1220;--panel:#111a2e;--panel2:#16213a;--line:#223052;--ink:#e6ebf5;--mute:#8b96b3;--gold:#c9a227;\n      --up:#2e8b3d;--dn:#d0342c;--grey:#2a3553;--greyink:#c7cfe2;--anchor:#5b4bd6;--bdp:#1e88e5;--wdp:#fb8c00;--hl:#c9a227;--hl2:#ffffff}\nhtml,body{background:var(--bg)!important;color:var(--ink);font-family:Inter,Segoe UI,Roboto,sans-serif}\n.q-page{background:var(--bg)}\n.num{font-family:\'JetBrains Mono\',Consolas,monospace;font-variant-numeric:tabular-nums}\n.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px 10px;box-shadow:0 6px 24px rgba(0,0,0,.25)}\n.card h3{margin:0;font-size:13.5px;font-weight:600;color:#fff;white-space:nowrap;line-height:1.2}\n.cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 5px;line-height:1.4} .cardhead .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.meta{font-size:11px;color:var(--mute)} .meta b{color:var(--ink);font-weight:600}\ntable.lv{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed;margin:0}\ntable.lv td{padding:4px 2px;text-align:center;border-radius:4px;font-size:11.5px;white-space:nowrap;letter-spacing:-.01em}\ntable.lv td.rl{text-align:right;padding-right:6px;color:var(--mute);font-size:11px;font-weight:500;width:58px}\ntable.lv td.ratio{color:var(--gold);font-weight:600;font-size:10.5px;background:transparent} table.lv td.ratio.rr{background:var(--dn);color:#fff}\ntable.lv td.g{background:var(--grey);color:var(--greyink)}\ntable.lv td.up{background:var(--up);color:#fff;font-weight:700} table.lv td.dn{background:var(--dn);color:#fff;font-weight:700}\ntable.lv td.an{background:var(--anchor);color:#fff;font-weight:700}\ntable.lv td.bd{background:var(--bdp);color:#fff;font-weight:700} table.lv td.wd{background:var(--wdp);color:#fff;font-weight:700}\ntable.lv td.hl{background:var(--hl)!important;color:#111!important;box-shadow:0 0 0 2px #fff inset}\ntable.lv td.hb,table.lv td.hw{background:var(--hl2)!important;color:#111!important}\n.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%} @media (max-width:1100px){.grid2{grid-template-columns:1fr}}\n.legend span{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;margin-right:6px}\n.ltp{font-family:\'JetBrains Mono\',monospace;font-size:30px;font-weight:600;line-height:1} .chg{font-family:\'JetBrains Mono\',monospace;font-size:14px}\n.pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--mute)}\n.q-field--dark .q-field__control{background:#16213a}\n.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0 2px}\n.topbar .q-btn{font-size:11.5px;font-weight:600;letter-spacing:.02em;text-transform:none;min-height:28px;padding:0 10px}\n.topbar .q-field{width:160px} .topbar .q-field__native{font-size:12px}\n.brand{font-size:13px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}\n.brand small{display:block;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute);margin-top:2px}\n.conn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--ink)}\n.conn .dot{width:8px;height:8px;border-radius:50%;background:#f87171;box-shadow:0 0 0 3px rgba(248,113,113,.18)} .conn.on .dot{background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.18)}\n.hero{display:flex;flex-direction:column;gap:6px;width:100%}\n.hero .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}\n.hero .ltpline{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}\n.hero .name{font-size:18px;font-weight:700;color:#fff;letter-spacing:-.01em;line-height:1.1}\n.hero .sub{font-size:12px;color:var(--mute)}\n.hero .lv{font-size:22px;font-weight:700;color:#fff;line-height:1} .hero .lc{font-size:13px;font-weight:600}\n.kv{display:grid;grid-template-columns:repeat(11,1fr);gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}\n.kv div{padding:5px 9px;border-right:1px solid var(--line);background:var(--panel2);min-width:0}\n.kv div:last-child{border-right:0}\n.kv .k{display:block;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.kv .v{font-size:12.5px;font-weight:600;color:#fff;white-space:nowrap}\n.kv .bd .v{color:#6fb4f5} .kv .wd .v{color:#ffb35c} .kv .fr .v,.meta b.fr{color:#4ade80} .kv .cr .v,.meta b.cr{color:#c084fc} .kv .crw .v,.meta b.crw{color:#fff}\n@media (max-width:1400px){.kv{grid-template-columns:repeat(6,1fr)} .kv div{border-bottom:1px solid var(--line)} .kv div:nth-child(6n){border-right:0} .kv div:nth-last-child(-n+5){border-bottom:0}}\n.legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%;margin-top:4px;padding:0 12px;box-sizing:border-box}\n.legend span{display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:4px 0;font-size:11px;color:var(--mute);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}\n.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;flex:0 0 auto}\n@media (max-width:1400px){.legend{grid-template-columns:repeat(2,1fr)} .legend span{white-space:normal;text-align:left}}\n.tsel{display:flex;flex-wrap:wrap;gap:4px;align-items:center} .tsel .lbl{font-size:11px;color:var(--mute);margin-right:4px}\n.tsel .q-btn{font-size:11px;min-height:24px;padding:0 9px;text-transform:none;font-weight:600}\n.selrow{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;width:100%} @media (max-width:1100px){.selrow{grid-template-columns:1fr 1fr}}\n.scanwrap{position:fixed;inset:0;overflow:auto;background:radial-gradient(1100px 460px at 8% -12%,rgba(192,132,252,.20),transparent 55%),radial-gradient(800px 380px at 100% 0%,rgba(46,139,61,.14),transparent 50%),#0b1220;padding:22px 28px 48px;color:#e6ebf5}\n.scanbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}\n.scanbar h2{margin:0;font-size:22px;letter-spacing:-.02em} .scanbar h2 span{color:#c084fc}\n.scanbar .sub{color:var(--mute);font-size:12.5px;margin-top:3px}\n.pills{display:flex;gap:6px;flex-wrap:wrap}\n.stats{display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap}\n.stat{background:#111a2e;border:1px solid #223052;border-radius:12px;padding:10px 14px;min-width:120px}\n.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums} .stat em{font-style:normal;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}\n.stat.hot{border-color:#c084fc} .stat.hot b{color:#c084fc} .stat.ok b{color:#4ade80}\n.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px}\n.scard{background:#111a2e;border:1px solid #223052;border-radius:14px;padding:12px 14px 10px}\n.scard.hot{border-color:#c084fc;background:linear-gradient(180deg,#221538,#111a2e 70%);box-shadow:0 0 0 1px rgba(192,132,252,.45),0 10px 30px rgba(192,132,252,.16);animation:crglow 2.6s ease-in-out infinite}\n@keyframes crglow{50%{box-shadow:0 0 0 1px #c084fc,0 0 26px rgba(192,132,252,.45)}}\n.stop{display:flex;align-items:center;justify-content:space-between;gap:8px} .stop b{font-size:15.5px;letter-spacing:.02em}\n.sname{color:var(--mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 8px}\n.snums{display:grid;grid-template-columns:repeat(4,1fr);gap:6px} .snums div{background:#0d1526;border-radius:8px;padding:5px 7px} .snums span{display:block;font-size:9px;letter-spacing:.07em;text-transform:uppercase;color:var(--mute)} .snums b{font-size:12.5px;font-weight:600}\n.snums .fr{color:#4ade80} .snums .cr{color:#c084fc} .snums .crw{color:#fff} .snums .ab{color:#4ade80}\n.sfoot{margin-top:8px;font-size:11px;color:var(--mute)}\n.badge{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:3px 8px;background:#1c283f;color:#9aa6c2}\n.badge.hot{background:#c084fc;color:#1a1030}\n.sec{margin:18px 0 8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}\n.sec.hot{color:#c084fc}\n.empty{padding:48px 10px;text-align:center;color:var(--mute)}\n'
 def fmt(x):
     return '—' if x is None else f'{x:,.2f}'
 def table_html(L: TFLevels, ltp, red_ratio: int | None = None) -> str:
@@ -584,9 +584,93 @@ def table_html(L: TFLevels, ltp, red_ratio: int | None = None) -> str:
     hw = ' hw' if ('wdp', 0) in hl else ''
     h += f'<tr><td class=\"rl\">BDP / WDP</td><td class=\"bd\">BDP</td><td colspan=\"3\" class=\"num bd{hb}\">{fmt(L.bdp)}</td><td class=\"wd\">WDP</td><td colspan=\"3\" class=\"num wd{hw}\">{fmt(L.wdp)}</td></tr></table>'
     return h
+NIFTY500_URL = 'https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv'
+def load_nifty500() -> list[tuple[str, str]]:
+    """(symbol, company name) for the current NIFTY 500 constituents."""
+    import io
+    r = requests.get(NIFTY500_URL, headers={'User-Agent': 'Mozilla/5.0'}, timeout=30)
+    r.raise_for_status()
+    df = pd.read_csv(io.StringIO(r.text))
+    out = []
+    for _, x in df.iterrows():
+        sym = str(x.get('Symbol', '')).strip()
+        if sym and sym.lower() != 'nan':
+            out.append((sym, str(x.get('Company Name', sym)).strip()))
+    return out
+def fetch_histories(symbols: list[str]) -> dict[str, pd.DataFrame]:
+    """3 years of daily bars per symbol, from Yahoo (SYMBOL.NS). Missing symbols are skipped."""
+    import yfinance as yf
+    if not symbols:
+        return {}
+    data = yf.download([s + '.NS' for s in symbols], period='3y', interval='1d', auto_adjust=False, progress=False, group_by='ticker', threads=True)
+    out = {}
+    for s in symbols:
+        try:
+            sub = data if len(symbols) == 1 else data[s + '.NS']
+            sub = sub[['Open', 'High', 'Low', 'Close']].dropna(how='any')
+            if sub.empty:
+                continue
+            idx = pd.to_datetime(sub.index)
+            if getattr(idx, 'tz', None) is not None:
+                idx = idx.tz_convert('Asia/Kolkata').tz_localize(None)
+            sub.index = idx.normalize()
+            out[s] = sub[~sub.index.duplicated(keep='last')].sort_index()
+        except Exception:
+            continue
+    return out
+def scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str) -> dict | None:
+    """One NIFTY 500 stock against one timeframe. Returned only when the last price is above FR.
+    `purple` is the CR trigger: live price above the higher CB between the two UP levels FR sits in."""
+    sd = sheet_date_for(dt.date.today())
+    if df.index[-1].date() != sd:
+        return None
+    s = DataSource(None)
+    s.ins = Instrument('STOCKS', sym, '', 'NSE_EQ', 'EQUITY', sym, TICK_DEFAULT, yahoo=sym + '.NS')
+    s.df = df
+    s.ltp = float(df['Close'].iloc[-1])
+    s.today_low = float(df['Low'].iloc[-1])
+    L = s.levels(sd).get(tf)
+    fr = s.full_range(L)
+    if L is None or fr is None or s.ltp <= fr:
+        return None
+    return {'symbol': sym, 'name': name, 'ltp': s.ltp, 'fr': fr, 'pct': (s.ltp - fr) / fr * 100, 'cr': s.compulsory_range(L), 'cb': s.cr_trigger(L), 'purple': s.cr_crossed(L)}
+def collect_hits(frames: dict, names: dict, tf: str) -> list[dict]:
+    rows = []
+    for sym, df in frames.items():
+        hit = scan_frame(sym, names.get(sym, sym), df, tf)
+        if hit:
+            rows.append(hit)
+    rows.sort(key=lambda r: (not r['purple'], -r['pct']))
+    return rows
+def scanner_html(rows: list[dict], tf_name: str, scanned: int) -> str:
+    import html as _html
+    hot = [r for r in rows if r['purple']]
+    rest = [r for r in rows if not r['purple']]
+    def card(r):
+        badge = '<span class="badge hot">CR triggered</span>' if r['purple'] else '<span class="badge">above FR</span>'
+        cr_cls = 'cr' if r['purple'] else 'crw'
+        return (f'<div class="scard{" hot" if r["purple"] else ""}"><div class="stop"><b>{_html.escape(r["symbol"])}</b>{badge}</div>'
+                f'<div class="sname">{_html.escape(r["name"])}</div><div class="snums">'
+                f'<div><span>Price</span><b class="num">{fmt(r["ltp"])}</b></div>'
+                f'<div><span>FR</span><b class="num fr">{fmt(r["fr"])}</b></div>'
+                f'<div><span>Above</span><b class="num ab">+{r["pct"]:.2f}%</b></div>'
+                f'<div><span>CR</span><b class="num {cr_cls}">{fmt(r["cr"])}</b></div></div>'
+                f'<div class="sfoot">higher CB {_html.escape(fmt(r["cb"]))} · {tf_name}</div></div>')
+    head = (f'<div class="stats"><div class="stat hot"><em>CR triggered</em><b>{len(hot)}</b></div>'
+            f'<div class="stat ok"><em>Above FR</em><b>{len(rows)}</b></div>'
+            f'<div class="stat"><em>Scanned</em><b>{scanned}</b></div>'
+            f'<div class="stat"><em>Timeframe</em><b style="font-size:15px">{tf_name}</b></div></div>')
+    if not rows:
+        return head + '<div class="empty">No NIFTY 500 stock is trading above its FR on this timeframe.</div>'
+    body = ''
+    if hot:
+        body += f'<div class="sec hot">Purple · CR triggered · {len(hot)}</div><div class="sgrid">' + ''.join(card(r) for r in hot) + '</div>'
+    if rest:
+        body += f'<div class="sec">Above FR · CR still white · {len(rest)}</div><div class="sgrid">' + ''.join(card(r) for r in rest) + '</div>'
+    return head + body
 def main_ui():
     # ***<module>.main_ui: Failure: Different bytecode
-    from nicegui import ui
+    from nicegui import ui, run
     cfg = load_config()
     if cfg.get('auto_refresh') and cfg['auto_refresh'] not in REFRESH_OPTS:
             cfg['auto_refresh'] = 'Auto · 30 sec'
@@ -860,6 +944,68 @@ def main_ui():
         ui.query('body').style('background:#0b1220')
         load_master()
         opts = {g: [i.label for i in state['groups'].get(g, [])] for g in ['INDEX', 'STOCKS', 'FUTURES', 'COMMODITY']}
+        scan = {'frames': {}, 'names': {}, 'tf': 'daily', 'busy': False}
+        def paint_tf():
+            for k, b in widgets.get('scan_tf', {}).items():
+                on = k == scan['tf']
+                b.props(f"dense unelevated no-caps color={('purple' if on else 'grey-9')} text-color={('white' if on else 'grey-5')}")
+        async def recompute():
+            rows = await run.io_bound(collect_hits, scan['frames'], scan['names'], scan['tf'])
+            widgets['scan_body'].set_content(scanner_html(rows, dict(TFS)[scan['tf']], len(scan['frames'])))
+            widgets['scan_status'].set_text('')
+            paint_tf()
+        async def pick(tf):
+            scan['tf'] = tf
+            paint_tf()
+            if scan['frames'] and not scan['busy']:
+                widgets['scan_status'].set_text('Switching timeframe…')
+                await recompute()
+        async def start_scan():
+            if scan['busy']:
+                return
+            scan['busy'] = True
+            widgets['scan_go'].disable()
+            try:
+                widgets['scan_status'].set_text('Fetching the NIFTY 500 list…')
+                names = await run.io_bound(load_nifty500)
+                scan['names'] = {s: n for s, n in names}
+                missing = [s for s, _ in names if s not in scan['frames']]
+                step = 40
+                for i in range(0, len(missing), step):
+                    chunk = missing[i:i + step]
+                    widgets['scan_status'].set_text(f'Downloading {min(i + step, len(missing))} of {len(missing)} stocks…')
+                    scan['frames'].update(await run.io_bound(fetch_histories, chunk))
+                widgets['scan_status'].set_text('Computing FR and CR…')
+                await recompute()
+            except Exception as e:
+                widgets['scan_status'].set_text(f'Scan failed: {e}')
+            finally:
+                scan['busy'] = False
+                widgets['scan_go'].enable()
+        def open_scanner():
+            with ui.dialog().props('maximized') as d:
+                with ui.element('div').classes('scanwrap'):
+                    with ui.element('div').classes('scanbar'):
+                        with ui.column().classes('gap-0'):
+                            ui.html('<h2>NIFTY 500 <span>Scanner</span></h2>')
+                            ui.label('Stocks trading above FR. Purple cards have crossed the higher CB, so their CR is triggered.').classes('sub')
+                        with ui.row().classes('items-center gap-2'):
+                            widgets['scan_go'] = ui.button('Scan now', on_click=start_scan).props('unelevated color=purple no-caps')
+                            ui.button('Close', on_click=d.close).props('flat color=grey no-caps')
+                    with ui.element('div').classes('pills'):
+                        widgets['scan_tf'] = {}
+                        for key, name in TFS:
+                            def make(k):
+                                async def go():
+                                    await pick(k)
+                                return go
+                            on = key == scan['tf']
+                            widgets['scan_tf'][key] = ui.button(name, on_click=make(key)).props(f"dense unelevated no-caps color={('purple' if on else 'grey-9')} text-color={('white' if on else 'grey-5')}")
+                    widgets['scan_status'] = ui.label('').classes('sub')
+                    widgets['scan_body'] = ui.html('<div class="empty">Pick a timeframe and press Scan now. The first pass covers all 500 stocks and takes a couple of minutes; changing timeframe after that only recomputes.</div>')
+                    if scan['frames']:
+                        ui.timer(0.1, recompute, once=True)
+            d.open()
         with ui.column().classes('w-full max-w-[1600px] mx-auto p-3 gap-3'):
             with ui.element('div').classes('topbar'):
                 with ui.column().classes('gap-0'):
@@ -869,6 +1015,7 @@ def main_ui():
                     widgets['conn'] = ui.html('')
                     widgets['btnconn'] = ui.button('Connect', on_click=do_connect).props('unelevated color=green dense no-caps')
                     ui.button('Login details', on_click=settings_dialog).props('flat color=amber dense no-caps')
+                    ui.button('NIFTY 500 Scanner', on_click=open_scanner).props('unelevated color=purple dense no-caps').tooltip('Stocks trading above FR, with CR triggers highlighted')
                     widgets['auto'] = ui.select(list(REFRESH_OPTS), value=cfg.get('auto_refresh', 'Auto · 30 sec'), on_change=lambda e: set_auto(e.value)).props('dark outlined dense options-dense').tooltip('Auto-refresh interval')
                     ui.button(icon='refresh', on_click=lambda: (setattr(dhan, 'last_error', ''), conn_render(), refresh_history(), refresh_ltp())).props('unelevated round color=amber dense text-color=black size=sm').tooltip('Refresh history + price')
             with ui.element('div').classes('card w-full'):
