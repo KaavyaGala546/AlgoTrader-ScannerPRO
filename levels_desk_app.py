@@ -618,6 +618,52 @@ def fetch_histories(symbols: list[str]) -> dict[str, pd.DataFrame]:
         except Exception:
             continue
     return out
+def fetch_live_quotes(symbols: list[str]) -> dict[str, dict]:
+    """Latest price and today's low/high. Yahoo allows 20 symbols per call; the batches run together."""
+    import concurrent.futures
+    from urllib.parse import quote
+    def one(chunk):
+        q = ','.join(quote(s + '.NS', safe='') for s in chunk)
+        try:
+            r = requests.get(f'https://query1.finance.yahoo.com/v7/finance/spark?symbols={q}&range=1d&interval=1m', headers={'User-Agent': 'Mozilla/5.0'}, timeout=20)
+            if r.status_code != 200:
+                return {}
+            out = {}
+            for item in (r.json().get('spark') or {}).get('result') or []:
+                meta = ((item.get('response') or [{}])[0].get('meta') or {})
+                px = meta.get('regularMarketPrice')
+                if not px:
+                    continue
+                sym = str(meta.get('symbol') or '')
+                if sym.endswith('.NS'):
+                    sym = sym[:-3]
+                lo, hi = (meta.get('regularMarketDayLow') or px, meta.get('regularMarketDayHigh') or px)
+                out[sym] = {'ltp': float(px), 'low': float(lo), 'high': float(hi)}
+            return out
+        except Exception:
+            return {}
+    merged = {}
+    chunks = [symbols[i:i + 20] for i in range(0, len(symbols), 20)]
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        for part in pool.map(one, chunks):
+            merged.update(part)
+    return merged
+def apply_live_quotes(frames: dict, quotes: dict):
+    """Write the fresh price and day low onto each stock's last bar, so FR/CR follow the same tick as the main screen."""
+    sd = sheet_date_for(dt.date.today())
+    ts = pd.Timestamp(sd)
+    for sym, q in quotes.items():
+        df = frames.get(sym)
+        if df is None or df.empty:
+            continue
+        px, lo, hi = (q['ltp'], min(q['low'], q['ltp']), max(q['high'], q['ltp']))
+        last = df.index[-1]
+        if last.date() == sd:
+            df.loc[last, 'Close'] = px
+            df.loc[last, 'Low'] = min(float(df.loc[last, 'Low']), lo)
+            df.loc[last, 'High'] = max(float(df.loc[last, 'High']), hi)
+        elif last.date() < sd:
+            frames[sym] = pd.concat([df, pd.DataFrame({'Open': [px], 'High': [hi], 'Low': [lo], 'Close': [px]}, index=[ts])])
 def scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str) -> dict | None:
     """One NIFTY 500 stock against one timeframe. Returned only when the last price is above FR.
     `purple` is the CR trigger: live price above the higher CB between the two UP levels FR sits in."""
@@ -721,6 +767,7 @@ def main_ui():
                 except Exception as e:
                     src.error = f'live price: {e}'
                 render()
+                refresh_scanner_live()
         def select_instrument(group: str, key):
             if key is None or state['busy']:
                 return None
@@ -944,7 +991,26 @@ def main_ui():
         ui.query('body').style('background:#0b1220')
         load_master()
         opts = {g: [i.label for i in state['groups'].get(g, [])] for g in ['INDEX', 'STOCKS', 'FUTURES', 'COMMODITY']}
-        scan = {'frames': {}, 'names': {}, 'tf': 'daily', 'busy': False}
+        scan = {'frames': {}, 'names': {}, 'tf': 'daily', 'busy': False, 'quoting': False, 'open': False}
+        def refresh_scanner_live():
+            """Same moment the main price refreshes: pull fresh NIFTY 500 prices and redraw the open scanner."""
+            if scan['busy'] or scan['quoting'] or not scan['open'] or not scan['frames']:
+                return
+            scan['quoting'] = True
+            async def go():
+                try:
+                    quotes = await run.io_bound(fetch_live_quotes, list(scan['frames']))
+                    if quotes:
+                        await run.io_bound(apply_live_quotes, scan['frames'], quotes)
+                    if scan['open'] and not scan['busy'] and 'scan_body' in widgets:
+                        rows = await run.io_bound(collect_hits, scan['frames'], scan['names'], scan['tf'])
+                        widgets['scan_body'].set_content(scanner_html(rows, dict(TFS)[scan['tf']], len(scan['frames'])))
+                        widgets['scan_status'].set_text(f"Live · updated {dt.datetime.now():%H:%M:%S} with the main screen")
+                except Exception:
+                    pass
+                finally:
+                    scan['quoting'] = False
+            ui.timer(0.01, go, once=True)
         def paint_tf():
             for k, b in widgets.get('scan_tf', {}).items():
                 on = k == scan['tf']
@@ -957,7 +1023,7 @@ def main_ui():
         async def pick(tf):
             scan['tf'] = tf
             paint_tf()
-            if scan['frames'] and not scan['busy']:
+            if scan['frames'] and not scan['busy'] and not scan['quoting']:
                 widgets['scan_status'].set_text('Switching timeframe…')
                 await recompute()
         async def start_scan():
@@ -983,15 +1049,20 @@ def main_ui():
                 scan['busy'] = False
                 widgets['scan_go'].enable()
         def open_scanner():
+            scan['open'] = True
+            def shut():
+                scan['open'] = False
+                d.close()
             with ui.dialog().props('maximized') as d:
+                d.on('hide', lambda: scan.__setitem__('open', False))
                 with ui.element('div').classes('scanwrap'):
                     with ui.element('div').classes('scanbar'):
                         with ui.column().classes('gap-0'):
                             ui.html('<h2>NIFTY 500 <span>Scanner</span></h2>')
-                            ui.label('Stocks trading above FR. Purple cards have crossed the higher CB, so their CR is triggered.').classes('sub')
+                            ui.label('Stocks trading above FR. Purple cards have crossed the higher CB. After Scan now, this list refreshes on the same timer as the main screen.').classes('sub')
                         with ui.row().classes('items-center gap-2'):
                             widgets['scan_go'] = ui.button('Scan now', on_click=start_scan).props('unelevated color=purple no-caps')
-                            ui.button('Close', on_click=d.close).props('flat color=grey no-caps')
+                            ui.button('Close', on_click=shut).props('flat color=grey no-caps')
                     with ui.element('div').classes('pills'):
                         widgets['scan_tf'] = {}
                         for key, name in TFS:
@@ -1002,9 +1073,9 @@ def main_ui():
                             on = key == scan['tf']
                             widgets['scan_tf'][key] = ui.button(name, on_click=make(key)).props(f"dense unelevated no-caps color={('purple' if on else 'grey-9')} text-color={('white' if on else 'grey-5')}")
                     widgets['scan_status'] = ui.label('').classes('sub')
-                    widgets['scan_body'] = ui.html('<div class="empty">Pick a timeframe and press Scan now. The first pass covers all 500 stocks and takes a couple of minutes; changing timeframe after that only recomputes.</div>')
+                    widgets['scan_body'] = ui.html('<div class="empty">Press Scan now once. After that, prices, FR and the purple CR triggers refresh whenever the main screen does — every 5 seconds on Auto · Live 5 s.</div>')
                     if scan['frames']:
-                        ui.timer(0.1, recompute, once=True)
+                        ui.timer(0.1, refresh_scanner_live, once=True)
             d.open()
         with ui.column().classes('w-full max-w-[1600px] mx-auto p-3 gap-3'):
             with ui.element('div').classes('topbar'):
