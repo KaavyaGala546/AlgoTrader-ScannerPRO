@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 import pandas as pd
 import requests
+GATE_CODE = 'ST26'
 FROZEN = getattr(sys, 'frozen', False)
 def _data_dir() -> Path:
     """config/cache live next to the exe (or the .py); if that folder is missing or not writable, use LOCALAPPDATA/LevelsDesk"""
@@ -117,6 +118,46 @@ def sheet_date_for(today: dt.date) -> dt.date:
     while not is_trading_day(d):
         d -= dt.timedelta(days=1)
     return d
+def opening_week(anchor: dt.date) -> tuple[dt.date, dt.date, bool]:
+    """First trading week that starts on or after `anchor`.
+
+    Counts trading days from that first session through its Friday. Fewer than two
+    means the opening week is only a stub, so the window runs through the next Friday."""
+    d = anchor
+    for _ in range(12):
+        if is_trading_day(d):
+            break
+        d += dt.timedelta(days=1)
+    friday = d + dt.timedelta(days=4 - d.weekday())
+    left = 0
+    cur = d
+    while cur <= friday:
+        if is_trading_day(cur):
+            left += 1
+        cur += dt.timedelta(days=1)
+    wide = left < 2
+    return (d, friday + dt.timedelta(days=7) if wide else friday, wide)
+def first_week_session(sheet: dt.date) -> dt.date | None:
+    """First trading day of the week that contains `sheet`."""
+    monday = sheet - dt.timedelta(days=sheet.weekday())
+    d = monday
+    while d <= monday + dt.timedelta(days=4):
+        if is_trading_day(d):
+            return d
+        d += dt.timedelta(days=1)
+    return None
+def opening_anchor(sheet: dt.date, tf: str) -> dt.date | None:
+    """First calendar day of the slice this timeframe judges."""
+    y, m = (sheet.year, sheet.month)
+    if tf == 'monthly':
+        return dt.date(y, m, 1)
+    if tf == 'quarterly':
+        return dt.date(y, ((m - 1) // 3) * 3 + 1, 1)
+    if tf == 'halfyearly':
+        return dt.date(y, 1 if m <= 6 else 7, 1)
+    if tf == 'yearly':
+        return dt.date(y, 1, 1)
+    return None
 AUTH_URL = 'https://auth.dhan.co/app/generateAccessToken'
 class Dhan:
     """Dhan API v2 with TOTP auto-login.\n    Safety rule: after ONE failed login the app never retries by itself (Dhan rate-limits failed TOTP logins);\n    a new attempt happens only when the user clicks Connect or re-saves the login details."""
@@ -362,6 +403,8 @@ class DataSource:
         self.today_open = None
         self.today_high = None
         self.today_low = None
+        self.low_915 = None
+        self.close_930 = None
         self.prev_close = None
         self.today_date = None
         self.sheet_date = None
@@ -398,6 +441,7 @@ class DataSource:
         if self.today_date != today:
             self.today_open = None
             self.today_high = self.today_low = None
+            self.low_915 = self.close_930 = None
             self.today_date = today
         if self.use_dhan():
             q = self.dhan.quote(ins)
@@ -437,6 +481,10 @@ class DataSource:
         if self.ltp is not None and self.today_low is not None:
             self.today_low = min(self.today_low, self.ltp)
             self.today_high = max(self.today_high or self.ltp, self.ltp)
+        if ins.yahoo:
+            lo, cl = minute_open_close_for(ins.yahoo)
+            self.low_915 = lo
+            self.close_930 = cl
         self.ltp_at = dt.datetime.now()
     def prev_period(self, sheet_date: dt.date, tf: str, back: int=1):
         df = self.df
@@ -506,6 +554,18 @@ class DataSource:
         if self.today_low is not None:
             lows.append(self.today_low)
         return min(lows) if lows else None
+    def period_high(self, tf: str) -> float | None:
+        """Highest price so far in the CURRENT period, including today's live high and the last trade."""
+        if self.df is None or self.sheet_date is None:
+            return None
+        cur = period_key(pd.Timestamp(self.sheet_date), tf)
+        bars = self.df[[period_key(x, tf) == cur for x in self.df.index]]
+        highs = [float(bars['High'].max())] if not bars.empty else []
+        if self.today_high is not None:
+            highs.append(float(self.today_high))
+        if self.ltp is not None:
+            highs.append(float(self.ltp))
+        return max(highs) if highs else None
     def full_range(self, L: TFLevels | None) -> float | None:
         """FR (Full Range) = current period's low so far + previous period's range (`range` of that table).
         Daily → day low, Weekly → week low, Monthly → month low, and so on.
@@ -544,7 +604,102 @@ class DataSource:
         """True once the live price is above cr_trigger (CR turns purple)."""
         t = self.cr_trigger(L)
         return t is not None and self.ltp is not None and self.ltp > t
-CSS = '\n@import url(\'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap\');\n:root{--bg:#0b1220;--panel:#111a2e;--panel2:#16213a;--line:#223052;--ink:#e6ebf5;--mute:#8b96b3;--gold:#c9a227;\n      --up:#2e8b3d;--dn:#d0342c;--grey:#2a3553;--greyink:#c7cfe2;--anchor:#5b4bd6;--bdp:#1e88e5;--wdp:#fb8c00;--hl:#c9a227;--hl2:#ffffff}\nhtml,body{background:var(--bg)!important;color:var(--ink);font-family:Inter,Segoe UI,Roboto,sans-serif}\n.q-page{background:var(--bg)}\n.num{font-family:\'JetBrains Mono\',Consolas,monospace;font-variant-numeric:tabular-nums}\n.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px 10px;box-shadow:0 6px 24px rgba(0,0,0,.25)}\n.card h3{margin:0;font-size:13.5px;font-weight:600;color:#fff;white-space:nowrap;line-height:1.2}\n.cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 5px;line-height:1.4} .cardhead .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.meta{font-size:11px;color:var(--mute)} .meta b{color:var(--ink);font-weight:600}\ntable.lv{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed;margin:0}\ntable.lv td{padding:4px 2px;text-align:center;border-radius:4px;font-size:11.5px;white-space:nowrap;letter-spacing:-.01em}\ntable.lv td.rl{text-align:right;padding-right:6px;color:var(--mute);font-size:11px;font-weight:500;width:58px}\ntable.lv td.ratio{color:var(--gold);font-weight:600;font-size:10.5px;background:transparent} table.lv td.ratio.rr{background:var(--dn);color:#fff}\ntable.lv td.g{background:var(--grey);color:var(--greyink)}\ntable.lv td.up{background:var(--up);color:#fff;font-weight:700} table.lv td.dn{background:var(--dn);color:#fff;font-weight:700}\ntable.lv td.an{background:var(--anchor);color:#fff;font-weight:700}\ntable.lv td.bd{background:var(--bdp);color:#fff;font-weight:700} table.lv td.wd{background:var(--wdp);color:#fff;font-weight:700}\ntable.lv td.hl{background:var(--hl)!important;color:#111!important;box-shadow:0 0 0 2px #fff inset}\ntable.lv td.hb,table.lv td.hw{background:var(--hl2)!important;color:#111!important}\n.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%} @media (max-width:1100px){.grid2{grid-template-columns:1fr}}\n.legend span{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;margin-right:6px}\n.ltp{font-family:\'JetBrains Mono\',monospace;font-size:30px;font-weight:600;line-height:1} .chg{font-family:\'JetBrains Mono\',monospace;font-size:14px}\n.pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--mute)}\n.q-field--dark .q-field__control{background:#16213a}\n.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0 2px}\n.topbar .q-btn{font-size:11.5px;font-weight:600;letter-spacing:.02em;text-transform:none;min-height:28px;padding:0 10px}\n.topbar .q-field{width:160px} .topbar .q-field__native{font-size:12px}\n.brand{font-size:13px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}\n.brand small{display:block;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute);margin-top:2px}\n.conn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--ink)}\n.conn .dot{width:8px;height:8px;border-radius:50%;background:#f87171;box-shadow:0 0 0 3px rgba(248,113,113,.18)} .conn.on .dot{background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.18)}\n.hero{display:flex;flex-direction:column;gap:6px;width:100%}\n.hero .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}\n.hero .ltpline{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}\n.hero .name{font-size:18px;font-weight:700;color:#fff;letter-spacing:-.01em;line-height:1.1}\n.hero .sub{font-size:12px;color:var(--mute)}\n.hero .lv{font-size:22px;font-weight:700;color:#fff;line-height:1} .hero .lc{font-size:13px;font-weight:600}\n.kv{display:grid;grid-template-columns:repeat(11,1fr);gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}\n.kv div{padding:5px 9px;border-right:1px solid var(--line);background:var(--panel2);min-width:0}\n.kv div:last-child{border-right:0}\n.kv .k{display:block;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.kv .v{font-size:12.5px;font-weight:600;color:#fff;white-space:nowrap}\n.kv .bd .v{color:#6fb4f5} .kv .wd .v{color:#ffb35c} .kv .fr .v,.meta b.fr{color:#4ade80} .kv .cr .v,.meta b.cr{color:#c084fc} .kv .crw .v,.meta b.crw{color:#fff}\n@media (max-width:1400px){.kv{grid-template-columns:repeat(6,1fr)} .kv div{border-bottom:1px solid var(--line)} .kv div:nth-child(6n){border-right:0} .kv div:nth-last-child(-n+5){border-bottom:0}}\n.legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%;margin-top:4px;padding:0 12px;box-sizing:border-box}\n.legend span{display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:4px 0;font-size:11px;color:var(--mute);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}\n.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;flex:0 0 auto}\n@media (max-width:1400px){.legend{grid-template-columns:repeat(2,1fr)} .legend span{white-space:normal;text-align:left}}\n.tsel{display:flex;flex-wrap:wrap;gap:4px;align-items:center} .tsel .lbl{font-size:11px;color:var(--mute);margin-right:4px}\n.tsel .q-btn{font-size:11px;min-height:24px;padding:0 9px;text-transform:none;font-weight:600}\n.selrow{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;width:100%} @media (max-width:1100px){.selrow{grid-template-columns:1fr 1fr}}\n.scanwrap{position:fixed;inset:0;overflow:auto;background:radial-gradient(1100px 460px at 8% -12%,rgba(192,132,252,.20),transparent 55%),radial-gradient(800px 380px at 100% 0%,rgba(46,139,61,.14),transparent 50%),#0b1220;padding:22px 28px 48px;color:#e6ebf5}\n.scanbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}\n.scanbar h2{margin:0;font-size:22px;letter-spacing:-.02em} .scanbar h2 span{color:#c084fc}\n.scanbar .sub{color:var(--mute);font-size:12.5px;margin-top:3px}\n.pills{display:flex;gap:6px;flex-wrap:wrap}\n.stats{display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap}\n.stat{background:#111a2e;border:1px solid #223052;border-radius:12px;padding:10px 14px;min-width:120px}\n.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums} .stat em{font-style:normal;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}\n.stat.hot{border-color:#c084fc} .stat.hot b{color:#c084fc} .stat.done{border-color:#2dd4bf} .stat.done b{color:#2dd4bf} .stat.ok b{color:#4ade80}\n.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}\n.scard{background:#111a2e;border:1px solid #223052;border-radius:14px;padding:12px 14px 10px}\n.scard.hot{border-color:#c084fc;background:linear-gradient(180deg,#221538,#111a2e 70%);box-shadow:0 0 0 1px rgba(192,132,252,.45),0 10px 30px rgba(192,132,252,.16);animation:crglow 2.6s ease-in-out infinite}\n.scard.done{border-color:#2dd4bf;background:linear-gradient(180deg,#0c2422,#111a2e 72%);box-shadow:0 0 0 1px rgba(45,212,191,.6),0 10px 28px rgba(45,212,191,.16)}\n@keyframes crglow{50%{box-shadow:0 0 0 1px #c084fc,0 0 26px rgba(192,132,252,.45)}}\n.stop{display:flex;align-items:center;justify-content:space-between;gap:8px} .stop b{font-size:15.5px;letter-spacing:.02em}\n.sname{color:var(--mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 8px}\n.snums{display:grid;grid-template-columns:1.2fr 1.2fr .9fr 1.2fr .8fr;gap:6px} .snums div{background:#0d1526;border-radius:8px;padding:5px 7px;min-width:0} .snums span{display:block;font-size:9px;letter-spacing:.07em;text-transform:uppercase;color:var(--mute)} .snums b{font-size:12px;font-weight:600}\n.snums .fr{color:#4ade80} .snums .cr{color:#c084fc} .snums .crw{color:#fff} .snums .ab{color:#4ade80} .snums .left{color:#fbbf24} .snums .hit{color:#2dd4bf} .snums .reached{color:#2dd4bf}\n.sfoot{margin-top:8px;font-size:11px;color:var(--mute)}\n.badge{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:3px 8px;background:#1c283f;color:#9aa6c2}\n.badge.hot{background:#c084fc;color:#1a1030}\n.badge.done{background:#2dd4bf;color:#04221f}\n.sec{margin:18px 0 8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}\n.sec.hot{color:#c084fc}\n.sec.done{color:#2dd4bf}\n.empty{padding:48px 10px;text-align:center;color:var(--mute)}\n\n'
+    def cr_reached(self, L: TFLevels | None) -> bool:
+        """True once price has traded at or above the CR that was in force at that moment.
+
+        Bars are walked in order. Each bar is judged against the CR from the period low
+        including that bar, so a low-then-rally on the same day counts. A high from an
+        earlier day is not re-tested against a CR that only fell later. Once true, a
+        pullback does not clear it for the rest of this period."""
+        if L is None or self.df is None or self.sheet_date is None:
+            return False
+        cur = period_key(pd.Timestamp(self.sheet_date), L.key)
+        bars = self.df[[period_key(x, L.key) == cur for x in self.df.index]].sort_index()
+        seq = [(float(lo), float(hi)) for lo, hi in zip(bars['Low'], bars['High'])] if not bars.empty else []
+        live_lo, live_hi = (self.today_low, self.today_high)
+        if self.ltp is not None:
+            live_lo = self.ltp if live_lo is None else min(live_lo, self.ltp)
+            live_hi = self.ltp if live_hi is None else max(live_hi, self.ltp)
+        if live_lo is not None and live_hi is not None:
+            sd = pd.Timestamp(self.sheet_date).normalize()
+            if seq and not bars.empty and pd.Timestamp(bars.index[-1]).normalize() == sd:
+                seq[-1] = (min(seq[-1][0], float(live_lo)), max(seq[-1][1], float(live_hi)))
+            else:
+                seq.append((float(live_lo), float(live_hi)))
+        running = None
+        tick = self.ins.tick if self.ins is not None else TICK_DEFAULT
+        for lo, hi in seq:
+            end_low = lo if running is None else min(running, lo)
+            cr = r05(end_low + 1.5 * L.rng, tick)
+            if hi >= cr - 1e-6:
+                return True
+            running = end_low
+        return False
+    def bar_on(self, day: dt.date):
+        if self.df is None or self.df.empty:
+            return None
+        want = pd.Timestamp(day).normalize()
+        idx = pd.to_datetime(self.df.index).tz_localize(None).normalize()
+        rows = self.df[idx == want]
+        return None if rows.empty else rows.iloc[-1]
+    def prints_between(self, start: dt.date, end: dt.date) -> tuple[float, float] | None:
+        """Low and close inside the dates, up to the sheet date. The close of today is the live price."""
+        if self.df is None or self.df.empty or self.sheet_date is None:
+            return None
+        idx = pd.to_datetime(self.df.index).tz_localize(None).normalize()
+        mask = (idx >= pd.Timestamp(start)) & (idx <= pd.Timestamp(min(end, self.sheet_date)))
+        bars = self.df[mask]
+        if bars.empty:
+            return None
+        lo = float(bars['Low'].min())
+        last = bars.iloc[-1]
+        cl = float(last['Close'])
+        if pd.Timestamp(last.name).normalize() == pd.Timestamp(self.sheet_date).normalize() and self.ltp is not None:
+            cl = float(self.ltp)
+            if self.today_low is not None:
+                lo = min(lo, float(self.today_low))
+        return (lo, cl)
+    def sb_prints(self, tf: str) -> tuple[str, str, float | None, float | None]:
+        """Low and close of this timeframe's opening window, plus the two labels."""
+        if tf == 'daily':
+            return ('9:15 to 9:30 low', '9:30', self.low_915, self.close_930)
+        if tf == 'weekly':
+            day = None if self.sheet_date is None else first_week_session(self.sheet_date)
+            got = None if day is None else self.prints_between(day, day)
+            lo, cl = (None, None) if got is None else got
+            return ('First day low', 'First day close', lo, cl)
+        anchor = None if self.sheet_date is None else opening_anchor(self.sheet_date, tf)
+        if anchor is None:
+            return ('Low', 'Close', None, None)
+        start, end, wide = opening_week(anchor)
+        name = {'monthly': 'Month', 'quarterly': 'Quarter', 'halfyearly': 'Half-year', 'yearly': 'Year'}.get(tf, tf)
+        span = 'first two weeks' if wide else 'first week'
+        got = self.prints_between(start, end)
+        lo, cl = (None, None) if got is None else got
+        return (f'{name} {span} low', f'{name} {span} close', lo, cl)
+    def sb_signal(self, L: TFLevels | None) -> tuple[bool, str]:
+        """SB for this table. BDP between Down 1 and Down 3, the window low below DS 1,
+        and the window close between DS 1 and DS 3. The window depends on the timeframe."""
+        if L is None or L.bdp is None or len(L.dn) < 3:
+            return (False, 'SB needs this table’s BDP and Down levels.')
+        dn1, dn3 = (L.dn[0][1], L.dn[2][1])
+        ds1, ds3 = (L.dn[0][0], L.dn[2][0])
+        lo_dn, hi_dn = (min(dn1, dn3), max(dn1, dn3))
+        lo_ds, hi_ds = (min(ds1, ds3), max(ds1, ds3))
+        bdp_ok = lo_dn - 1e-6 <= L.bdp <= hi_dn + 1e-6
+        op_name, cl_name, op, cl = self.sb_prints(L.key)
+        open_ok = op is not None and op < ds1 - 1e-9
+        close_ok = cl is not None and lo_ds - 1e-6 <= cl <= hi_ds + 1e-6
+        ok = bdp_ok and open_ok and close_ok
+        def side(flag, yes, no):
+            return yes if flag else no
+        op_txt = '—' if op is None else f'{op:,.2f}'
+        cl_txt = '—' if cl is None else f'{cl:,.2f}'
+        detail = (f"{L.name} BDP {L.bdp:,.2f} is {side(bdp_ok, 'between', 'outside')} Down {dn1:,.2f} and {dn3:,.2f}. "
+                  f"{op_name} {op_txt} is {side(open_ok, 'below', 'not below')} DS {ds1:,.2f}. "
+                  f"{cl_name} {cl_txt} is {side(close_ok, 'between', 'outside')} DS {ds1:,.2f} and {ds3:,.2f}.")
+        return (ok, detail)
+CSS = '\n@import url(\'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Bebas+Neue&family=Cinzel:wght@500;700&display=swap\');\n:root{--bg:#0b1220;--panel:#111a2e;--panel2:#16213a;--line:#223052;--ink:#e6ebf5;--mute:#8b96b3;--gold:#c9a227;\n      --up:#2e8b3d;--dn:#d0342c;--grey:#2a3553;--greyink:#c7cfe2;--anchor:#5b4bd6;--bdp:#1e88e5;--wdp:#fb8c00;--hl:#c9a227;--hl2:#ffffff}\nhtml,body{background:var(--bg)!important;color:var(--ink);font-family:Inter,Segoe UI,Roboto,sans-serif}\n.q-page{background:var(--bg)}\n.num{font-family:\'JetBrains Mono\',Consolas,monospace;font-variant-numeric:tabular-nums}\n.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px 10px;box-shadow:0 6px 24px rgba(0,0,0,.25)}\n.card h3{margin:0;font-size:13.5px;font-weight:600;color:#fff;white-space:nowrap;line-height:1.2;display:flex;align-items:center;gap:8px}\n.cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 5px;line-height:1.4} .cardhead .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.meta{font-size:11px;color:var(--mute)} .meta b{color:var(--ink);font-weight:600}\ntable.lv{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed;margin:0}\ntable.lv td{padding:4px 2px;text-align:center;border-radius:4px;font-size:11.5px;white-space:nowrap;letter-spacing:-.01em}\ntable.lv td.rl{text-align:right;padding-right:6px;color:var(--mute);font-size:11px;font-weight:500;width:58px}\ntable.lv td.ratio{color:var(--gold);font-weight:600;font-size:10.5px;background:transparent} table.lv td.ratio.rr{background:var(--dn);color:#fff}\ntable.lv td.g{background:var(--grey);color:var(--greyink)}\ntable.lv td.up{background:var(--up);color:#fff;font-weight:700} table.lv td.dn{background:var(--dn);color:#fff;font-weight:700}\ntable.lv td.an{background:var(--anchor);color:#fff;font-weight:700}\ntable.lv td.bd{background:var(--bdp);color:#fff;font-weight:700} table.lv td.wd{background:var(--wdp);color:#fff;font-weight:700}\ntable.lv td.hl{background:var(--hl)!important;color:#111!important;box-shadow:0 0 0 2px #fff inset}\ntable.lv td.hb,table.lv td.hw{background:var(--hl2)!important;color:#111!important}\n.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%} @media (max-width:1100px){.grid2{grid-template-columns:1fr}}\n.legend span{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;margin-right:6px}\n.ltp{font-family:\'JetBrains Mono\',monospace;font-size:30px;font-weight:600;line-height:1} .chg{font-family:\'JetBrains Mono\',monospace;font-size:14px}\n.pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--mute)}\n.q-field--dark .q-field__control{background:#16213a}\n.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0 2px}\n.topbar .q-btn{font-size:11.5px;font-weight:600;letter-spacing:.02em;text-transform:none;min-height:28px;padding:0 10px}\n.topbar .q-field{width:160px} .topbar .q-field__native{font-size:12px}\n.brand{font-size:13px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}\n.brand small{display:block;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute);margin-top:2px}\n.conn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--ink)}\n.conn .dot{width:8px;height:8px;border-radius:50%;background:#f87171;box-shadow:0 0 0 3px rgba(248,113,113,.18)} .conn.on .dot{background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.18)}\n.hero{display:flex;flex-direction:column;gap:6px;width:100%}\n.hero .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}\n.hero .ltpline{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}\n.hero .name{font-size:18px;font-weight:700;color:#fff;letter-spacing:-.01em;line-height:1.1}\n.hero .sub{font-size:12px;color:var(--mute)}\n.hero .lv{font-size:22px;font-weight:700;color:#fff;line-height:1} .hero .lc{font-size:13px;font-weight:600}\n.kv{display:grid;grid-template-columns:repeat(11,1fr);gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}\n.kv div{padding:5px 9px;border-right:1px solid var(--line);background:var(--panel2);min-width:0}\n.kv div:last-child{border-right:0}\n.kv .k{display:block;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.kv .v{font-size:12.5px;font-weight:600;color:#fff;white-space:nowrap}\n.kv .bd .v{color:#6fb4f5} .kv .wd .v{color:#ffb35c} .kv .fr .v,.meta b.fr{color:#4ade80} .kv .cr .v,.meta b.cr{color:#c084fc} .kv .crw .v,.meta b.crw{color:#fff}\n@media (max-width:1400px){.kv{grid-template-columns:repeat(6,1fr)} .kv div{border-bottom:1px solid var(--line)} .kv div:nth-child(6n){border-right:0} .kv div:nth-last-child(-n+5){border-bottom:0}}\n.legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%;margin-top:4px;padding:0 12px;box-sizing:border-box}\n.legend span{display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:4px 0;font-size:11px;color:var(--mute);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}\n.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;flex:0 0 auto}\n@media (max-width:1400px){.legend{grid-template-columns:repeat(2,1fr)} .legend span{white-space:normal;text-align:left}}\n.tsel{display:flex;flex-wrap:wrap;gap:4px;align-items:center} .tsel .lbl{font-size:11px;color:var(--mute);margin-right:4px}\n.tsel .q-btn{font-size:11px;min-height:24px;padding:0 9px;text-transform:none;font-weight:600}\n.selrow{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;width:100%} @media (max-width:1100px){.selrow{grid-template-columns:1fr 1fr}}\n.scanwrap{position:fixed;inset:0;overflow:auto;background:radial-gradient(1100px 460px at 8% -12%,rgba(192,132,252,.20),transparent 55%),radial-gradient(800px 380px at 100% 0%,rgba(46,139,61,.14),transparent 50%),#0b1220;padding:22px 28px 48px;color:#e6ebf5}\n.scanbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}\n.scanbar h2{margin:0;font-size:22px;letter-spacing:-.02em} .scanbar h2 span{color:#c084fc}\n.scanbar .sub{color:var(--mute);font-size:12.5px;margin-top:3px}\n.pills{display:flex;gap:6px;flex-wrap:wrap}\n.stats{display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap}\n.stat{background:#111a2e;border:1px solid #223052;border-radius:12px;padding:10px 14px;min-width:120px}\n.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums} .stat em{font-style:normal;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}\n.stat.hot{border-color:#c084fc} .stat.hot b{color:#c084fc} .stat.done{border-color:#2dd4bf} .stat.done b{color:#2dd4bf} .stat.ok b{color:#4ade80}\n.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}\n.scard{background:#111a2e;border:1px solid #223052;border-radius:14px;padding:12px 14px 10px}\n.scard.hot{border-color:#c084fc;background:linear-gradient(180deg,#221538,#111a2e 70%);box-shadow:0 0 0 1px rgba(192,132,252,.45),0 10px 30px rgba(192,132,252,.16);animation:crglow 2.6s ease-in-out infinite}\n.scard.done{border-color:#2dd4bf;background:linear-gradient(180deg,#0c2422,#111a2e 72%);box-shadow:0 0 0 1px rgba(45,212,191,.6),0 10px 28px rgba(45,212,191,.16)}\n@keyframes crglow{50%{box-shadow:0 0 0 1px #c084fc,0 0 26px rgba(192,132,252,.45)}}\n.stop{display:flex;align-items:center;justify-content:space-between;gap:8px} .stop b{font-size:15.5px;letter-spacing:.02em}\n.sname{color:var(--mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 8px}\n.snums{display:grid;grid-template-columns:1.2fr 1.2fr .9fr 1.2fr .8fr;gap:6px} .snums.with-sb{grid-template-columns:1.05fr 1.05fr .75fr 1fr .7fr .55fr} .snums div{background:#0d1526;border-radius:8px;padding:5px 7px;min-width:0} .snums span{display:block;font-size:9px;letter-spacing:.07em;text-transform:uppercase;color:var(--mute)} .snums b{font-size:12px;font-weight:600}\n.snums .fr{color:#4ade80} .snums .cr{color:#c084fc} .snums .crw{color:#fff} .snums .ab{color:#4ade80} .snums .left{color:#fbbf24} .snums .hit{color:#2dd4bf} .snums .reached{color:#2dd4bf} .snums .sb{color:#c9a227} .snums .off{color:var(--mute)} .stat.sb{border-color:#c9a227} .stat.sb b{color:#c9a227} .sbdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#ff4d43;box-shadow:0 0 0 3px rgba(255,77,67,.22),0 0 12px #ff4d43;vertical-align:middle} .sbdot.on{background:#3ddc84;box-shadow:0 0 0 3px rgba(61,220,132,.22),0 0 12px #3ddc84} .snums .sbdot{display:block;margin:5px auto 1px}\n.sfoot{margin-top:8px;font-size:11px;color:var(--mute)}\n.badge{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:3px 8px;background:#1c283f;color:#9aa6c2}\n.badge.hot{background:#c084fc;color:#1a1030}\n.badge.done{background:#2dd4bf;color:#04221f}\n.sec{margin:18px 0 8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}\n.sec.hot{color:#c084fc}\n.sec.done{color:#2dd4bf}\n.empty{padding:48px 10px;text-align:center;color:var(--mute)}\n.gate{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#d8d8d8;background:#000;background-image:radial-gradient(ellipse at 50% 42%,rgba(255,255,255,.07),transparent 42%),radial-gradient(ellipse at 50% 120%,rgba(0,0,0,0),#000 58%);overflow:hidden}\n.gate:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.18;background-image:radial-gradient(rgba(255,255,255,.35) .6px,transparent .7px);background-size:3px 3px}\n.gclock{position:absolute;top:34px;display:flex;flex-direction:column;gap:2px;min-width:92px;font-family:Inter,sans-serif;color:#c8c8c8;z-index:2}\n.gclock.l{left:36px;align-items:flex-start}.gclock.c{left:50%;transform:translateX(-50%);align-items:center}.gclock.r{right:36px;align-items:flex-end}\n.gclock i{width:7px;height:7px;border:1px solid #9a9a9a;display:block;margin-bottom:6px}\n.gclock em{font-style:normal;font-size:10px;letter-spacing:.22em}\n.gclock strong{font-weight:500;font-size:13px;letter-spacing:.28em}\n.gclock span{font-size:10px;letter-spacing:.16em;color:#8d8d8d}\n.stage{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center}\n.plate{position:relative;width:min(760px,92vw);padding:34px 36px 22px;text-align:center;border:1px solid #9a9a9a;background:linear-gradient(180deg,#5a5a5a 0%,#2a2a2a 18%,#141414 46%,#3a3a3a 78%,#1a1a1a 100%);box-shadow:0 0 0 6px #050505,0 0 0 7px #2a2a2a,inset 0 1px 0 rgba(255,255,255,.55),inset 0 -18px 30px rgba(0,0,0,.45),0 30px 80px rgba(0,0,0,.65);overflow:hidden}\n.plate:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.16) 46%,transparent 58%);mix-blend-mode:screen}\n.corners{position:absolute;inset:10px;pointer-events:none}\n.corners span{position:absolute;width:14px;height:14px;border:1px solid rgba(255,255,255,.55)}\n.corners span:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}\n.corners span:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}\n.corners span:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}\n.corners span:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}\n.eyebrow{position:relative;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.46em;color:#e4e4e4}\n.plate h1{position:relative;margin:10px 0 0;display:flex;justify-content:center;gap:.08em;font-family:\'Bebas Neue\',Inter,sans-serif;font-size:clamp(64px,11vw,118px);font-weight:400;line-height:.82;letter-spacing:.02em;background:linear-gradient(180deg,#fff 0%,#d9d9d9 28%,#6e6e6e 52%,#f5f5f5 74%,#8a8a8a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 #111) drop-shadow(0 14px 10px rgba(0,0,0,.45))}\n.plate .rule{position:relative;height:1px;margin:16px 8px 12px;background:linear-gradient(90deg,transparent,#f2f2f2 20%,#f2f2f2 80%,transparent);box-shadow:0 1px 0 #000}\n.plate .meta{position:relative;display:flex;justify-content:center;gap:22px;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.34em;color:#ececec}\n.gprompt{position:relative;z-index:1;margin:34px 0 8px;font-family:\'Cinzel\',serif;font-size:18px;letter-spacing:.62em;color:#8f8f8f}\n.gate .q-field{position:relative;z-index:1;width:min(240px,64vw);margin-top:6px}\n.gate .q-field__control,.gate .q-field__control:before,.gate .q-field__control:after{background:transparent!important;border:0!important;box-shadow:none!important}\n.gate .q-field__bottom,.gate .q-field__label,.gate .q-field__append{display:none}\n.gate input{text-align:center;letter-spacing:.55em;font-size:18px;color:#f3f3f3!important;caret-color:#fff;border-bottom:1px solid #5c5c5c!important;padding-bottom:6px}\n.gate input:focus{border-bottom-color:#d0d0d0!important}\n.gdeny{position:relative;z-index:1;min-height:16px;margin-top:14px;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.42em;color:#bdbdbd}\n.gfoot{position:absolute;bottom:28px;z-index:1;font-size:10px;letter-spacing:.34em;color:#6a6a6a}'
 def fmt(x):
     return '—' if x is None else f'{x:,.2f}'
 def table_html(L: TFLevels, ltp, red_ratio: int | None = None) -> str:
@@ -618,6 +773,36 @@ def fetch_histories(symbols: list[str]) -> dict[str, pd.DataFrame]:
         except Exception:
             continue
     return out
+def minute_open_close(resp: dict) -> tuple[float | None, float | None]:
+    """Low from 9:15 through 9:30 IST, and the 9:30 print. The 9:29 bar stands in when 9:30 is missing."""
+    ts = resp.get('timestamp') or []
+    quote = ((resp.get('indicators') or {}).get('quote') or [{}])[0]
+    closes = quote.get('close') or []
+    lows = quote.get('low') or []
+    ist = dt.timezone(dt.timedelta(hours=5, minutes=30))
+    window = []
+    at = {}
+    for i, t in enumerate(ts):
+        d = dt.datetime.fromtimestamp(t, ist)
+        if d.hour != 9 or not 15 <= d.minute <= 30:
+            continue
+        px = closes[i] if i < len(closes) and closes[i] is not None else None
+        lo = lows[i] if i < len(lows) and lows[i] is not None else px
+        if lo is not None:
+            window.append(float(lo))
+        if px is not None and d.minute in (29, 30):
+            at[d.minute] = float(px)
+    return (min(window) if window else None, at.get(30, at.get(29)))
+def minute_open_close_for(yahoo: str) -> tuple[float | None, float | None]:
+    from urllib.parse import quote
+    try:
+        r = requests.get(f'https://query1.finance.yahoo.com/v7/finance/spark?symbols={quote(yahoo, safe="")}&range=1d&interval=1m', headers={'User-Agent': 'Mozilla/5.0'}, timeout=20)
+        if r.status_code != 200:
+            return (None, None)
+        resp = ((((r.json().get('spark') or {}).get('result') or [{}])[0].get('response') or [{}])[0])
+        return minute_open_close(resp)
+    except Exception:
+        return (None, None)
 def fetch_live_quotes(symbols: list[str]) -> dict[str, dict]:
     """Latest price and today's low/high. Yahoo allows 20 symbols per call; the batches run together."""
     import concurrent.futures
@@ -630,7 +815,8 @@ def fetch_live_quotes(symbols: list[str]) -> dict[str, dict]:
                 return {}
             out = {}
             for item in (r.json().get('spark') or {}).get('result') or []:
-                meta = ((item.get('response') or [{}])[0].get('meta') or {})
+                resp = (item.get('response') or [{}])[0]
+                meta = resp.get('meta') or {}
                 px = meta.get('regularMarketPrice')
                 if not px:
                     continue
@@ -638,7 +824,8 @@ def fetch_live_quotes(symbols: list[str]) -> dict[str, dict]:
                 if sym.endswith('.NS'):
                     sym = sym[:-3]
                 lo, hi = (meta.get('regularMarketDayLow') or px, meta.get('regularMarketDayHigh') or px)
-                out[sym] = {'ltp': float(px), 'low': float(lo), 'high': float(hi)}
+                low915, cl930 = minute_open_close(resp)
+                out[sym] = {'ltp': float(px), 'low': float(lo), 'high': float(hi), 'low_915': low915, 'close_930': cl930}
             return out
         except Exception:
             return {}
@@ -662,26 +849,50 @@ def apply_live_quotes(frames: dict, quotes: dict):
             df.loc[last, 'Close'] = px
             df.loc[last, 'Low'] = min(float(df.loc[last, 'Low']), lo)
             df.loc[last, 'High'] = max(float(df.loc[last, 'High']), hi)
+            held = df
         elif last.date() < sd:
-            frames[sym] = pd.concat([df, pd.DataFrame({'Open': [px], 'High': [hi], 'Low': [lo], 'Close': [px]}, index=[ts])])
+            held = pd.concat([df, pd.DataFrame({'Open': [px], 'High': [hi], 'Low': [lo], 'Close': [px]}, index=[ts])])
+            frames[sym] = held
+        else:
+            held = df
+        held.attrs['low_915'] = q.get('low_915')
+        held.attrs['close_930'] = q.get('close_930')
 def scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str) -> dict | None:
-    """One NIFTY 500 stock against one timeframe. Returned only when the last price is above FR.
-    `purple` is the CR trigger: live price above the higher CB between the two UP levels FR sits in."""
+    """One NIFTY 500 stock against one timeframe.
+    Shown when the live price is above FR, or when price has already traded at or above CR this period.
+    Sea green (`reached`) sticks for the whole period once that trade happens.
+    Purple is only while CR is still ahead and the live price is above the higher CB."""
     sd = sheet_date_for(dt.date.today())
-    if df.index[-1].date() != sd:
+    last = df.index[-1]
+    if last.date() > sd:
+        return None
+    # Daily needs today's bar. A higher timeframe keeps the stock when the last bar
+    # is already inside this week / month / quarter, even if today's quote has not landed.
+    if tf == 'daily':
+        if last.date() != sd:
+            return None
+    elif period_key(pd.Timestamp(last), tf) != period_key(pd.Timestamp(sd), tf):
         return None
     s = DataSource(None)
     s.ins = Instrument('STOCKS', sym, '', 'NSE_EQ', 'EQUITY', sym, TICK_DEFAULT, yahoo=sym + '.NS')
     s.df = df
     s.ltp = float(df['Close'].iloc[-1])
-    s.today_low = float(df['Low'].iloc[-1])
+    if last.date() == sd:
+        s.today_open = float(df['Open'].iloc[-1])
+        s.today_low = float(df['Low'].iloc[-1])
+        s.today_high = float(df['High'].iloc[-1])
+    s.low_915 = df.attrs.get('low_915')
+    s.close_930 = df.attrs.get('close_930')
     L = s.levels(sd).get(tf)
     fr = s.full_range(L)
-    if L is None or fr is None or s.ltp <= fr:
+    reached = s.cr_reached(L)
+    if L is None or fr is None or not (s.ltp > fr or reached):
         return None
     cr = s.compulsory_range(L)
     to_cr = None if cr is None or s.ltp == 0 else (cr - s.ltp) / s.ltp * 100
-    return {'symbol': sym, 'name': name, 'ltp': s.ltp, 'fr': fr, 'pct': (s.ltp - fr) / fr * 100, 'cr': cr, 'to_cr': to_cr, 'cb': s.cr_trigger(L), 'purple': s.cr_crossed(L)}
+    ok, detail = s.sb_signal(L)
+    hit = {'symbol': sym, 'name': name, 'ltp': s.ltp, 'fr': fr, 'pct': (s.ltp - fr) / fr * 100, 'cr': cr, 'to_cr': to_cr, 'cb': s.cr_trigger(L), 'purple': s.cr_crossed(L) and not reached, 'reached': reached, 'sb': {'on': ok, 'detail': detail}}
+    return hit
 def collect_hits(frames: dict, names: dict, tf: str) -> list[dict]:
     rows = []
     for sym, df in frames.items():
@@ -689,19 +900,17 @@ def collect_hits(frames: dict, names: dict, tf: str) -> list[dict]:
         if hit:
             rows.append(hit)
     def _group(r):
-        left = r.get('to_cr')
-        if r['purple'] and not (left is not None and left <= 0):
-            return 0
-        if left is not None and left <= 0:
+        if r.get('reached'):
             return 2
+        if r['purple']:
+            return 0
         return 1
     rows.sort(key=lambda r: (_group(r), r.get('to_cr') is None, -(r.get('to_cr') or 0)))
     return rows
 def scanner_html(rows: list[dict], tf_name: str, scanned: int) -> str:
     import html as _html
     def reached(r):
-        left = r.get('to_cr')
-        return left is not None and left <= 0
+        return bool(r.get('reached'))
     done = [r for r in rows if reached(r)]
     hot = [r for r in rows if r['purple'] and not reached(r)]
     rest = [r for r in rows if not r['purple'] and not reached(r)]
@@ -719,23 +928,41 @@ def scanner_html(rows: list[dict], tf_name: str, scanned: int) -> str:
             tone = ''
             cr_cls = 'crw'
         left = r.get('to_cr')
-        if left is None:
+        if reached(r):
+            left_cell = '<div><span title="Price has already traded at or above CR in this period">To CR</span><b class="num hit">0%</b></div>'
+        elif left is None:
             left_cell = '<div><span title="Percent the price still has to rise to reach CR">To CR</span><b class="num">—</b></div>'
         elif left > 0:
             left_cell = f'<div><span title="Percent the price still has to rise to reach CR">To CR</span><b class="num left">{left:.2f}%</b></div>'
         else:
             left_cell = '<div><span title="Price is already at or above CR">To CR</span><b class="num hit">0%</b></div>'
+        above = f'{r["pct"]:+.2f}%'
+        ab_cls = 'ab' if r['pct'] >= 0 else ''
+        sb = r.get('sb')
+        if sb is None:
+            sb_cell = ''
+            nums = 'snums'
+        else:
+            nums = 'snums with-sb'
+            tip = _html.escape(sb['detail'], quote=True)
+            lamp = 'sbdot on' if sb['on'] else 'sbdot'
+            sb_cell = f'<div><span title="{tip}">SB</span><i class="{lamp}" title="{tip}"></i></div>'
         return (f'<div class="scard{tone}"><div class="stop"><b>{_html.escape(r["symbol"])}</b>{badge}</div>'
-                f'<div class="sname">{_html.escape(r["name"])}</div><div class="snums">'
+                f'<div class="sname">{_html.escape(r["name"])}</div><div class="{nums}">'
                 f'<div><span>Price</span><b class="num">{fmt(r["ltp"])}</b></div>'
                 f'<div><span>FR</span><b class="num fr">{fmt(r["fr"])}</b></div>'
-                f'<div><span>Above</span><b class="num ab">+{r["pct"]:.2f}%</b></div>'
+                f'<div><span>Above</span><b class="num {ab_cls}">{above}</b></div>'
                 f'<div><span>CR</span><b class="num {cr_cls}">{fmt(r["cr"])}</b></div>'
-                f'{left_cell}</div>'
+                f'{left_cell}{sb_cell}</div>'
                 f'<div class="sfoot">higher CB {_html.escape(fmt(r["cb"]))} · {tf_name}</div></div>')
+    sb_stat = ''
+    if rows and rows[0].get('sb') is not None:
+        n_sb = sum(1 for r in rows if r['sb']['on'])
+        sb_stat = f'<div class="stat sb"><em>SB</em><b>{n_sb}</b></div>'
     head = (f'<div class="stats"><div class="stat hot"><em>CR triggered</em><b>{len(hot)}</b></div>'
             f'<div class="stat ok"><em>Above FR</em><b>{len(rows)}</b></div>'
             f'<div class="stat done"><em>CR reached</em><b>{len(done)}</b></div>'
+            f'{sb_stat}'
             f'<div class="stat"><em>Scanned</em><b>{scanned}</b></div>'
             f'<div class="stat"><em>Timeframe</em><b style="font-size:15px">{tf_name}</b></div></div>')
     if not rows:
@@ -820,6 +1047,7 @@ def main_ui():
                     src.ltp = None
                     src.today_open = None
                     src.today_high = src.today_low = None
+                    src.low_915 = src.close_930 = None
                     state['levels'] = {}
                     state['adr'] = None
                     base = ins.label.split('  ·  ')[0].strip()
@@ -866,6 +1094,7 @@ def main_ui():
                         continue
                     else:
                         if not L:
+                            widgets[key]['head'].set_content(f'<h3>{dict(TFS)[key]}</h3>')
                             widgets[key]['meta'].set_content('<span class=\"meta\">select an instrument</span>')
                             widgets[key]['table'].set_content('')
                         else:
@@ -880,6 +1109,9 @@ def main_ui():
                                 cr_tip = f"FR {where}; price {fmt(src.ltp)} " + ('above' if src.cr_crossed(L) else 'not above') + f" higher CB {fmt(src.cr_trigger(L))}"
                             cr_tip += f" · CR = FR + 50% of range {fmt(L.rng)}"
                             fr_txt += f" · CR <b class=\"num {('cr' if src.cr_crossed(L) else 'crw')}\" title=\"{cr_tip}\">{fmt(src.compulsory_range(L))}</b>"
+                            sb_on, sb_detail = src.sb_signal(L)
+                            import html as _html
+                            widgets[key]['head'].set_content(f'<h3>{dict(TFS)[key]} <i class="sbdot{(" on" if sb_on else "")}" title="{_html.escape(sb_detail, quote=True)}"></i></h3>')
                             widgets[key]['meta'].set_content(f"<span class=\"meta\">anchor <b class=\"num\">{fmt(L.anchor)}</b> · range <b class=\"num\">{fmt(L.rng)}</b>{fr_txt} · H <b class=\"num\">{fmt(L.high)}</b> · L <b class=\"num\">{fmt(L.low)}</b> · f <b>{L.f:.3f}</b> · {(L.period_start if L.period_start == L.period_end else L.period_start + ' → ' + L.period_end)}</span>")
                             red = br[0] if br is not None and src.cr_crossed(L) else None
                             widgets[key]['table'].set_content(table_html(L, ltp, red))
@@ -1075,6 +1307,10 @@ def main_ui():
                     chunk = missing[i:i + step]
                     widgets['scan_status'].set_text(f'Downloading {min(i + step, len(missing))} of {len(missing)} stocks…')
                     scan['frames'].update(await run.io_bound(fetch_histories, chunk))
+                widgets['scan_status'].set_text('Reading live prices…')
+                quotes = await run.io_bound(fetch_live_quotes, list(scan['frames']))
+                if quotes:
+                    await run.io_bound(apply_live_quotes, scan['frames'], quotes)
                 widgets['scan_status'].set_text('Computing FR and CR…')
                 await recompute()
             except Exception as e:
@@ -1093,7 +1329,7 @@ def main_ui():
                     with ui.element('div').classes('scanbar'):
                         with ui.column().classes('gap-0'):
                             ui.html('<h2>NIFTY 500 <span>Scanner</span></h2>')
-                            ui.label('Purple cards first: the higher CB is crossed and CR is still ahead. Plain cards are above FR only. Teal cards at the bottom have already reached CR. After Scan now, this list refreshes on the same timer as the main screen.').classes('sub')
+                            ui.label('Purple cards first: the higher CB is crossed and this period has not reached CR. Plain cards are above FR only. Sea-green cards stay at the bottom once price has traded at or above CR in this period, even if price comes back. The SB dot uses this timeframe: daily is the 9:15 to 9:30 low and the 9:30 price, weekly is the first day low and close, and monthly and longer tables are the first week low and close (two weeks when that opening week has fewer than two trading days). Green means BDP is between Down 1 and 3, that low is below DS 1, and the close is between DS 1 and 3. After Scan now, this list refreshes on the same timer as the main screen.').classes('sub')
                         with ui.row().classes('items-center gap-2'):
                             widgets['scan_go'] = ui.button('Scan now', on_click=start_scan).props('unelevated color=purple no-caps')
                             ui.button('Close', on_click=shut).props('flat color=grey no-caps')
@@ -1151,14 +1387,40 @@ def main_ui():
                     with ui.element('div').classes('card w-full') as card:
                         widgets['cards'][key] = card
                         with ui.element('div').classes('cardhead'):
-                            ui.html(f'<h3>{name}</h3>')
+                            head = ui.html(f'<h3>{name}</h3>')
                             meta = ui.html('')
                         table = ui.html('')
-                        widgets[key] = {'meta': meta, 'table': table}
+                        widgets[key] = {'head': head, 'meta': meta, 'table': table}
                         if key == 'daily':
                             ui.separator().classes('my-1')
                             widgets['adr'] = ui.html('')
             ui.html('<div class=\"legend foot\"><span title=\"the two cells nearest to the live price\"><i style=\"background:var(--hl)\"></i>nearest level below / above price</span><span title=\"grid cell closest to the BDP and to the WDP value\"><i style=\"background:#fff\"></i>cell nearest to BDP / WDP</span><span title=\"BDP = previous High − 38.2% of range; highest of the last 2 periods\"><i style=\"background:var(--bdp)\"></i>BDP = High − 38.2% range</span><span title=\"WDP = previous Low + 38.2% of range; lowest of the last 2 periods\"><i style=\"background:var(--wdp)\"></i>WDP = Low + 38.2% range</span></div>').classes('w-full')
+        def paint_clocks():
+            now = dt.datetime.now(dt.timezone.utc)
+            for key, hours, city, gmt in (('gl', 5.5, 'MUMBAI', '+5:30'), ('gc', 0, 'LONDON', '+0'), ('gr', -5, 'NEW YORK', '-5')):
+                t = now + dt.timedelta(hours=hours)
+                widgets[key].set_content(f'<i></i><em>{city}</em><strong>{t.strftime("%H %M")}</strong><span>GMT {gmt}</span>')
+        def try_gate():
+            typed = (widgets['gatein'].value or '').strip()
+            widgets['gatein'].set_value('')
+            if typed == GATE_CODE:
+                widgets['gatemsg'].set_text('')
+                widgets['gate'].set_visibility(False)
+            else:
+                widgets['gatemsg'].set_text('ACCESS DENIED')
+        with ui.element('div').classes('gate') as gate:
+            widgets['gate'] = gate
+            widgets['gl'] = ui.html('').classes('gclock l')
+            widgets['gc'] = ui.html('').classes('gclock c')
+            widgets['gr'] = ui.html('').classes('gclock r')
+            ui.html('<div class="stage"><div class="plate"><div class="corners"><span></span><span></span><span></span><span></span></div><div class="eyebrow">CONTROLLED DESK</div><h1><span>Scan</span><span>Trigger</span></h1><div class="rule"></div><div class="meta"><span>FR</span><span>CR</span><span>NIFTY 500</span></div></div></div>')
+            ui.html('<div class="gprompt">ENTER PASSCODE</div>')
+            widgets['gatein'] = ui.input(password=True, password_toggle_button=False).props('dark outlined dense autocomplete=off').on('keydown.enter', try_gate)
+            widgets['gatemsg'] = ui.label('').classes('gdeny')
+            ui.html('<div class="gfoot">RESTRICTED DESK</div>')
+        paint_clocks()
+        ui.timer(30, paint_clocks)
+        ui.timer(0.4, lambda: widgets['gatein'].run_method('focus'), once=True)
         dhan.last_error = ''
         if dhan.h.get('access-token') or dhan.has_creds():
             dhan.ensure(allow_login=bool(cfg.get('auto_connect', True)))
