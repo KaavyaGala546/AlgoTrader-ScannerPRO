@@ -3,7 +3,7 @@
 # Bytecode version: 3.12.0rc2 (3531)
 # Source timestamp: 1970-01-01 00:00:00 UTC (0)
 
-"""\nLevels Desk — Yearly / Half-yearly / Quarterly / Monthly / Weekly / Daily level tables for ANY instrument:\nNSE/BSE indices, NSE stocks, MCX commodity futures. Live price highlight, BDP/WDP, ADR zone.\n\nRun:   python levels_desk_app.py            → http://localhost:8765\n       python levels_desk_app.py --native   → own desktop window (pip install pywebview)\n       python levels_desk_app.py --check    → prints instrument counts + a test fetch, no UI\nInstall once:  pip install nicegui pandas requests yfinance\n\nData\n  Primary : Dhan API v2 (history + live price, all three segments incl. MCX). Needs config.json:\n            {\"client_id\": \"...\", \"access_token\": \"...\"}   — created by the app on first run if missing.\n  Fallback: Yahoo Finance for index / stocks when Dhan is not configured (no MCX on Yahoo).\n  Instrument lists: Dhan scrip master CSV (public), cached locally for 1 day.\n"""
+"""\nRange Trigger — FR (Full Range) / CR (Compulsory Range) triggers on Yearly / Half-yearly / Quarterly / Monthly / Weekly / Daily level tables for ANY instrument:\nNSE/BSE indices, NSE stocks, MCX commodity futures. Live price highlight, BDP/WDP, ADR zone.\n\nRun:   python levels_desk_app.py            → http://localhost:8765\n       python levels_desk_app.py --native   → own desktop window (pip install pywebview)\n       python levels_desk_app.py --check    → prints instrument counts + a test fetch, no UI\nInstall once:  pip install nicegui pandas requests yfinance\n\nData\n  Primary : Dhan API v2 (history + live price, all three segments incl. MCX). Needs config.json:\n            {\"client_id\": \"...\", \"access_token\": \"...\"}   — created by the app on first run if missing.\n  Fallback: Yahoo Finance for index / stocks when Dhan is not configured (no MCX on Yahoo).\n  Instrument lists: Dhan scrip master CSV (public), cached locally for 1 day.\n"""
 from __future__ import annotations
 import sys
 import json
@@ -863,8 +863,8 @@ def main_ui():
         with ui.column().classes('w-full max-w-[1600px] mx-auto p-3 gap-3'):
             with ui.element('div').classes('topbar'):
                 with ui.column().classes('gap-0'):
-                    ui.html('<div class=\"brand\">Levels Desk</div>')
-                    widgets['brandsub'] = ui.label('Fib period levels · BDP / WDP · ADR zones').classes('sub')
+                    ui.html('<div class=\"brand\">Range Trigger</div>')
+                    widgets['brandsub'] = ui.label('FR / CR triggers · BDP / WDP · ADR zones').classes('sub')
                 with ui.row().classes('items-center gap-2'):
                     widgets['conn'] = ui.html('')
                     widgets['btnconn'] = ui.button('Connect', on_click=do_connect).props('unelevated color=green dense no-caps')
@@ -935,7 +935,7 @@ def main_ui():
     port = free_port(PORT)
     if port != PORT:
         print(f'Port {PORT} busy — using {port}.')
-    ui.run(title='Levels Desk', port=port, native=native, window_size=(1360, 900) if native else None, dark=True, reload=False, show=not native)
+    ui.run(title='Range Trigger', port=port, native=native, window_size=(1360, 900) if native else None, dark=True, reload=False, show=not native)
 def check():
     print('Loading scrip master…')
     g = build_instruments(load_scrip_master())
