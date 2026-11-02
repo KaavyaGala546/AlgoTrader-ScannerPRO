@@ -1109,9 +1109,6 @@ def main_ui():
                                 cr_tip = f"FR {where}; price {fmt(src.ltp)} " + ('above' if src.cr_crossed(L) else 'not above') + f" higher CB {fmt(src.cr_trigger(L))}"
                             cr_tip += f" · CR = FR + 50% of range {fmt(L.rng)}"
                             fr_txt += f" · CR <b class=\"num {('cr' if src.cr_crossed(L) else 'crw')}\" title=\"{cr_tip}\">{fmt(src.compulsory_range(L))}</b>"
-                            sb_on, sb_detail = src.sb_signal(L)
-                            import html as _html
-                            widgets[key]['head'].set_content(f'<h3>{dict(TFS)[key]} <i class="sbdot{(" on" if sb_on else "")}" title="{_html.escape(sb_detail, quote=True)}"></i></h3>')
                             widgets[key]['meta'].set_content(f"<span class=\"meta\">anchor <b class=\"num\">{fmt(L.anchor)}</b> · range <b class=\"num\">{fmt(L.rng)}</b>{fr_txt} · H <b class=\"num\">{fmt(L.high)}</b> · L <b class=\"num\">{fmt(L.low)}</b> · f <b>{L.f:.3f}</b> · {(L.period_start if L.period_start == L.period_end else L.period_start + ' → ' + L.period_end)}</span>")
                             red = br[0] if br is not None and src.cr_crossed(L) else None
                             widgets[key]['table'].set_content(table_html(L, ltp, red))
