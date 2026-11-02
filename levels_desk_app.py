@@ -711,9 +711,107 @@ class DataSource:
                   f"{cl_name} {num(cl)} is {side(close_ok, 'between', 'outside')} DS 1 {ds1:,.2f} and DS 3 {ds3:,.2f}. "
                   f"Price {num(self.ltp)} is {side(crossed, 'above', 'not above')} Resis 1 {resis1:,.2f}.")
         return (is_sb, green, detail)
-CSS = '\n@import url(\'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Bebas+Neue&family=Cinzel:wght@500;700&display=swap\');\n:root{--bg:#0b1220;--panel:#111a2e;--panel2:#16213a;--line:#223052;--ink:#e6ebf5;--mute:#8b96b3;--gold:#c9a227;\n      --up:#2e8b3d;--dn:#d0342c;--grey:#2a3553;--greyink:#c7cfe2;--anchor:#5b4bd6;--bdp:#1e88e5;--wdp:#fb8c00;--hl:#c9a227;--hl2:#ffffff}\nhtml,body{background:var(--bg)!important;color:var(--ink);font-family:Inter,Segoe UI,Roboto,sans-serif}\n.q-page{background:var(--bg)}\n.num{font-family:\'JetBrains Mono\',Consolas,monospace;font-variant-numeric:tabular-nums}\n.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px 10px;box-shadow:0 6px 24px rgba(0,0,0,.25)}\n.card h3{margin:0;font-size:13.5px;font-weight:600;color:#fff;white-space:nowrap;line-height:1.2;display:flex;align-items:center;gap:8px}\n.cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 5px;line-height:1.4} .cardhead .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.meta{font-size:11px;color:var(--mute)} .meta b{color:var(--ink);font-weight:600}\ntable.lv{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed;margin:0}\ntable.lv td{padding:4px 2px;text-align:center;border-radius:4px;font-size:11.5px;white-space:nowrap;letter-spacing:-.01em}\ntable.lv td.rl{text-align:right;padding-right:6px;color:var(--mute);font-size:11px;font-weight:500;width:58px}\ntable.lv td.ratio{color:var(--gold);font-weight:600;font-size:10.5px;background:transparent} table.lv td.ratio.rr{background:var(--dn);color:#fff}\ntable.lv td.g{background:var(--grey);color:var(--greyink)}\ntable.lv td.up{background:var(--up);color:#fff;font-weight:700} table.lv td.dn{background:var(--dn);color:#fff;font-weight:700}\ntable.lv td.an{background:var(--anchor);color:#fff;font-weight:700}\ntable.lv td.bd{background:var(--bdp);color:#fff;font-weight:700} table.lv td.wd{background:var(--wdp);color:#fff;font-weight:700}\ntable.lv td.hl{background:var(--hl)!important;color:#111!important;box-shadow:0 0 0 2px #fff inset}\ntable.lv td.hb,table.lv td.hw{background:var(--hl2)!important;color:#111!important}\n.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%} @media (max-width:1100px){.grid2{grid-template-columns:1fr}}\n.legend span{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;margin-right:6px}\n.ltp{font-family:\'JetBrains Mono\',monospace;font-size:30px;font-weight:600;line-height:1} .chg{font-family:\'JetBrains Mono\',monospace;font-size:14px}\n.pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--mute)}\n.q-field--dark .q-field__control{background:#16213a}\n.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0 2px}\n.topbar .q-btn{font-size:11.5px;font-weight:600;letter-spacing:.02em;text-transform:none;min-height:28px;padding:0 10px}\n.topbar .q-field{width:160px} .topbar .q-field__native{font-size:12px}\n.brand{font-size:13px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}\n.brand small{display:block;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute);margin-top:2px}\n.conn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--ink)}\n.conn .dot{width:8px;height:8px;border-radius:50%;background:#f87171;box-shadow:0 0 0 3px rgba(248,113,113,.18)} .conn.on .dot{background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.18)}\n.hero{display:flex;flex-direction:column;gap:6px;width:100%}\n.hero .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}\n.hero .ltpline{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}\n.hero .name{font-size:18px;font-weight:700;color:#fff;letter-spacing:-.01em;line-height:1.1}\n.hero .sub{font-size:12px;color:var(--mute)}\n.hero .lv{font-size:22px;font-weight:700;color:#fff;line-height:1} .hero .lc{font-size:13px;font-weight:600}\n.kv{display:grid;grid-template-columns:repeat(11,1fr);gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}\n.kv div{padding:5px 9px;border-right:1px solid var(--line);background:var(--panel2);min-width:0}\n.kv div:last-child{border-right:0}\n.kv .k{display:block;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.kv .v{font-size:12.5px;font-weight:600;color:#fff;white-space:nowrap}\n.kv .bd .v{color:#6fb4f5} .kv .wd .v{color:#ffb35c} .kv .fr .v,.meta b.fr{color:#4ade80} .kv .cr .v,.meta b.cr{color:#c084fc} .kv .crw .v,.meta b.crw{color:#fff}\n@media (max-width:1400px){.kv{grid-template-columns:repeat(6,1fr)} .kv div{border-bottom:1px solid var(--line)} .kv div:nth-child(6n){border-right:0} .kv div:nth-last-child(-n+5){border-bottom:0}}\n.legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%;margin-top:4px;padding:0 12px;box-sizing:border-box}\n.legend span{display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:4px 0;font-size:11px;color:var(--mute);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}\n.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;flex:0 0 auto}\n@media (max-width:1400px){.legend{grid-template-columns:repeat(2,1fr)} .legend span{white-space:normal;text-align:left}}\n.tsel{display:flex;flex-wrap:wrap;gap:4px;align-items:center} .tsel .lbl{font-size:11px;color:var(--mute);margin-right:4px}\n.tsel .q-btn{font-size:11px;min-height:24px;padding:0 9px;text-transform:none;font-weight:600}\n.selrow{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;width:100%} @media (max-width:1100px){.selrow{grid-template-columns:1fr 1fr}}\n.scanwrap{position:fixed;inset:0;overflow:auto;background:radial-gradient(1100px 460px at 8% -12%,rgba(192,132,252,.20),transparent 55%),radial-gradient(800px 380px at 100% 0%,rgba(46,139,61,.14),transparent 50%),#0b1220;padding:22px 28px 48px;color:#e6ebf5}\n.scanbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}\n.scanbar h2{margin:0;font-size:22px;letter-spacing:-.02em} .scanbar h2 span{color:#c084fc}\n.scanbar .sub{color:var(--mute);font-size:12.5px;margin-top:3px}\n.pills{display:flex;gap:6px;flex-wrap:wrap}\n.stats{display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap}\n.stat{background:#111a2e;border:1px solid #223052;border-radius:12px;padding:10px 14px;min-width:120px}\n.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums} .stat em{font-style:normal;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}\n.stat.hot{border-color:#c084fc} .stat.hot b{color:#c084fc} .stat.done{border-color:#2dd4bf} .stat.done b{color:#2dd4bf} .stat.ok b{color:#4ade80}\n.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}\n.scard{background:#111a2e;border:1px solid #223052;border-radius:14px;padding:12px 14px 10px;cursor:pointer}\n.scard.hot{border-color:#c084fc;background:linear-gradient(180deg,#221538,#111a2e 70%);box-shadow:0 0 0 1px rgba(192,132,252,.45),0 10px 30px rgba(192,132,252,.16);animation:crglow 2.6s ease-in-out infinite}\n.scard.done{border-color:#2dd4bf;background:linear-gradient(180deg,#0c2422,#111a2e 72%);box-shadow:0 0 0 1px rgba(45,212,191,.6),0 10px 28px rgba(45,212,191,.16)}\n@keyframes crglow{50%{box-shadow:0 0 0 1px #c084fc,0 0 26px rgba(192,132,252,.45)}}\n.stop{display:flex;align-items:center;justify-content:space-between;gap:8px} .stop b{font-size:15.5px;letter-spacing:.02em}\n.sname{color:var(--mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 8px}\n.snums{display:grid;grid-template-columns:1.2fr 1.2fr .9fr 1.2fr .8fr;gap:6px} .snums.with-sb{grid-template-columns:1.05fr 1.05fr .75fr 1fr .7fr .55fr} .snums div{background:#0d1526;border-radius:8px;padding:5px 7px;min-width:0} .snums span{display:block;font-size:9px;letter-spacing:.07em;text-transform:uppercase;color:var(--mute)} .snums b{font-size:12px;font-weight:600}\n.snums .fr{color:#4ade80} .snums .cr{color:#c084fc} .snums .crw{color:#fff} .snums .ab{color:#4ade80} .snums .left{color:#fbbf24} .snums .hit{color:#2dd4bf} .snums .reached{color:#2dd4bf} .snums .sb{color:#c9a227} .snums .off{color:var(--mute)} .stat.sb{border-color:#c9a227} .stat.sb b{color:#c9a227} .sbdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#ff4d43;box-shadow:0 0 0 3px rgba(255,77,67,.22),0 0 12px #ff4d43;vertical-align:middle} .sbdot.on{background:#3ddc84;box-shadow:0 0 0 3px rgba(61,220,132,.22),0 0 12px #3ddc84} .snums .sbdot{display:block;margin:5px auto 1px}\n.sfoot{margin-top:8px;font-size:11px;color:var(--mute)}.sbgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}.sbcard{display:flex;flex-direction:column;align-items:stretch;gap:2px;background:#111a2e;border:1px solid #223052;border-radius:12px;padding:12px 14px 10px;cursor:pointer}.sbcard.on{border-color:#3ddc84;box-shadow:0 0 0 1px rgba(61,220,132,.35),0 8px 22px rgba(61,220,132,.12)}.sbcard .snums{grid-template-columns:1fr 1fr .9fr;margin-top:8px}.sbcard .sbdot{width:16px;height:16px;flex:0 0 auto}.sec.on{color:#3ddc84}.sec.off{color:#ff4d43}.stat.onb{border-color:#3ddc84}.stat.onb b{color:#3ddc84}.stat.offb{border-color:#ff4d43}.stat.offb b{color:#ff4d43}\n.badge{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:3px 8px;background:#1c283f;color:#9aa6c2}\n.badge.hot{background:#c084fc;color:#1a1030}\n.badge.done{background:#2dd4bf;color:#04221f}\n.sec{margin:18px 0 8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}\n.sec.hot{color:#c084fc}\n.sec.done{color:#2dd4bf}\n.empty{padding:48px 10px;text-align:center;color:var(--mute)}\n.gate{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#d8d8d8;background:#000;background-image:radial-gradient(ellipse at 50% 42%,rgba(255,255,255,.07),transparent 42%),radial-gradient(ellipse at 50% 120%,rgba(0,0,0,0),#000 58%);overflow:hidden}\n.gate:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.18;background-image:radial-gradient(rgba(255,255,255,.35) .6px,transparent .7px);background-size:3px 3px}\n.gclock{position:absolute;top:34px;display:flex;flex-direction:column;gap:2px;min-width:92px;font-family:Inter,sans-serif;color:#c8c8c8;z-index:2}\n.gclock.l{left:36px;align-items:flex-start}.gclock.c{left:50%;transform:translateX(-50%);align-items:center}.gclock.r{right:36px;align-items:flex-end}\n.gclock i{width:7px;height:7px;border:1px solid #9a9a9a;display:block;margin-bottom:6px}\n.gclock em{font-style:normal;font-size:10px;letter-spacing:.22em}\n.gclock strong{font-weight:500;font-size:13px;letter-spacing:.28em}\n.gclock span{font-size:10px;letter-spacing:.16em;color:#8d8d8d}.gclock.credit{min-width:0}.gclock.credit em{letter-spacing:.34em}.gclock.credit strong{font-size:11px;letter-spacing:.16em;white-space:nowrap}\n.stage{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center}\n.plate{position:relative;width:min(760px,92vw);padding:34px 36px 22px;text-align:center;border:1px solid #9a9a9a;background:linear-gradient(180deg,#5a5a5a 0%,#2a2a2a 18%,#141414 46%,#3a3a3a 78%,#1a1a1a 100%);box-shadow:0 0 0 6px #050505,0 0 0 7px #2a2a2a,inset 0 1px 0 rgba(255,255,255,.55),inset 0 -18px 30px rgba(0,0,0,.45),0 30px 80px rgba(0,0,0,.65);overflow:hidden}\n.plate:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.16) 46%,transparent 58%);mix-blend-mode:screen}\n.corners{position:absolute;inset:10px;pointer-events:none}\n.corners span{position:absolute;width:14px;height:14px;border:1px solid rgba(255,255,255,.55)}\n.corners span:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}\n.corners span:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}\n.corners span:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}\n.corners span:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}\n.eyebrow{position:relative;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.46em;color:#e4e4e4}\n.plate h1{position:relative;margin:10px 0 0;display:flex;justify-content:center;gap:.08em;font-family:\'Bebas Neue\',Inter,sans-serif;font-size:clamp(64px,11vw,118px);font-weight:400;line-height:.82;letter-spacing:.02em;background:linear-gradient(180deg,#fff 0%,#d9d9d9 28%,#6e6e6e 52%,#f5f5f5 74%,#8a8a8a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 #111) drop-shadow(0 14px 10px rgba(0,0,0,.45))}\n.plate .rule{position:relative;height:1px;margin:16px 8px 12px;background:linear-gradient(90deg,transparent,#f2f2f2 20%,#f2f2f2 80%,transparent);box-shadow:0 1px 0 #000}\n.plate .meta{position:relative;display:flex;justify-content:center;gap:22px;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.34em;color:#ececec}\n.gprompt{position:relative;z-index:1;margin:34px 0 8px;font-family:\'Cinzel\',serif;font-size:18px;letter-spacing:.62em;color:#8f8f8f}\n.gate .q-field{position:relative;z-index:1;width:min(240px,64vw);margin-top:6px}\n.gate .q-field__control,.gate .q-field__control:before,.gate .q-field__control:after{background:transparent!important;border:0!important;box-shadow:none!important}\n.gate .q-field__bottom,.gate .q-field__label,.gate .q-field__append{display:none}\n.gate input{text-align:center;letter-spacing:.55em;font-size:18px;color:#f3f3f3!important;caret-color:#fff;border-bottom:1px solid #5c5c5c!important;padding-bottom:6px}\n.gate input:focus{border-bottom-color:#d0d0d0!important}\n.gdeny{position:relative;z-index:1;min-height:16px;margin-top:14px;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.42em;color:#bdbdbd}\n.gfoot{position:absolute;bottom:28px;z-index:1;font-size:10px;letter-spacing:.34em;color:#6a6a6a}'
+CSS = '\n@import url(\'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Bebas+Neue&family=Cinzel:wght@500;700&display=swap\');\n:root{--bg:#0b1220;--panel:#111a2e;--panel2:#16213a;--line:#223052;--ink:#e6ebf5;--mute:#8b96b3;--gold:#c9a227;\n      --up:#2e8b3d;--dn:#d0342c;--grey:#2a3553;--greyink:#c7cfe2;--anchor:#5b4bd6;--bdp:#1e88e5;--wdp:#fb8c00;--hl:#c9a227;--hl2:#ffffff}\nhtml,body{background:var(--bg)!important;color:var(--ink);font-family:Inter,Segoe UI,Roboto,sans-serif}\n.q-page{background:var(--bg)}\n.num{font-family:\'JetBrains Mono\',Consolas,monospace;font-variant-numeric:tabular-nums}\n.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px 10px;box-shadow:0 6px 24px rgba(0,0,0,.25)}\n.card h3{margin:0;font-size:13.5px;font-weight:600;color:#fff;white-space:nowrap;line-height:1.2;display:flex;align-items:center;gap:8px}\n.cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 5px;line-height:1.4} .cardhead .meta{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.meta{font-size:11px;color:var(--mute)} .meta b{color:var(--ink);font-weight:600}\ntable.lv{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed;margin:0}\ntable.lv td{padding:4px 2px;text-align:center;border-radius:4px;font-size:11.5px;white-space:nowrap;letter-spacing:-.01em}\ntable.lv td.rl{text-align:right;padding-right:6px;color:var(--mute);font-size:11px;font-weight:500;width:58px}\ntable.lv td.ratio{color:var(--gold);font-weight:600;font-size:10.5px;background:transparent} table.lv td.ratio.rr{background:var(--dn);color:#fff}\ntable.lv td.g{background:var(--grey);color:var(--greyink)}\ntable.lv td.up{background:var(--up);color:#fff;font-weight:700} table.lv td.dn{background:var(--dn);color:#fff;font-weight:700}\ntable.lv td.an{background:var(--anchor);color:#fff;font-weight:700}\ntable.lv td.bd{background:var(--bdp);color:#fff;font-weight:700} table.lv td.wd{background:var(--wdp);color:#fff;font-weight:700}\ntable.lv td.hl{background:var(--hl)!important;color:#111!important;box-shadow:0 0 0 2px #fff inset}\ntable.lv td.hb,table.lv td.hw{background:var(--hl2)!important;color:#111!important}\n.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%} @media (max-width:1100px){.grid2{grid-template-columns:1fr}}\n.legend span{display:inline-block;padding:2px 8px;border-radius:5px;font-size:11px;margin-right:6px}\n.ltp{font-family:\'JetBrains Mono\',monospace;font-size:30px;font-weight:600;line-height:1} .chg{font-family:\'JetBrains Mono\',monospace;font-size:14px}\n.pill{background:var(--panel2);border:1px solid var(--line);border-radius:999px;padding:4px 12px;font-size:12px;color:var(--mute)}\n.q-field--dark .q-field__control{background:#16213a}\n.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:0 2px}\n.topbar .q-btn{font-size:11.5px;font-weight:600;letter-spacing:.02em;text-transform:none;min-height:28px;padding:0 10px}\n.topbar .q-field{width:160px} .topbar .q-field__native{font-size:12px}\n.brand{font-size:13px;font-weight:700;letter-spacing:.18em;text-transform:uppercase;color:var(--gold)}\n.brand small{display:block;font-size:11px;font-weight:500;letter-spacing:0;text-transform:none;color:var(--mute);margin-top:2px}\n.conn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:11.5px;font-weight:600;border:1px solid var(--line);background:var(--panel2);color:var(--ink)}\n.conn .dot{width:8px;height:8px;border-radius:50%;background:#f87171;box-shadow:0 0 0 3px rgba(248,113,113,.18)} .conn.on .dot{background:#4ade80;box-shadow:0 0 0 3px rgba(74,222,128,.18)}\n.hero{display:flex;flex-direction:column;gap:6px;width:100%}\n.hero .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}\n.hero .ltpline{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}\n.hero .name{font-size:18px;font-weight:700;color:#fff;letter-spacing:-.01em;line-height:1.1}\n.hero .sub{font-size:12px;color:var(--mute)}\n.hero .lv{font-size:22px;font-weight:700;color:#fff;line-height:1} .hero .lc{font-size:13px;font-weight:600}\n.kv{display:grid;grid-template-columns:repeat(11,1fr);gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden}\n.kv div{padding:5px 9px;border-right:1px solid var(--line);background:var(--panel2);min-width:0}\n.kv div:last-child{border-right:0}\n.kv .k{display:block;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.kv .v{font-size:12.5px;font-weight:600;color:#fff;white-space:nowrap}\n.kv .bd .v{color:#6fb4f5} .kv .wd .v{color:#ffb35c} .kv .fr .v,.meta b.fr{color:#4ade80} .kv .cr .v,.meta b.cr{color:#c084fc} .kv .crw .v,.meta b.crw{color:#fff}\n@media (max-width:1400px){.kv{grid-template-columns:repeat(6,1fr)} .kv div{border-bottom:1px solid var(--line)} .kv div:nth-child(6n){border-right:0} .kv div:nth-last-child(-n+5){border-bottom:0}}\n.legend{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%;margin-top:4px;padding:0 12px;box-sizing:border-box}\n.legend span{display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:4px 0;font-size:11px;color:var(--mute);white-space:nowrap;min-width:0;overflow:hidden;text-overflow:ellipsis}\n.legend i{display:inline-block;width:11px;height:11px;border-radius:3px;flex:0 0 auto}\n@media (max-width:1400px){.legend{grid-template-columns:repeat(2,1fr)} .legend span{white-space:normal;text-align:left}}\n.tsel{display:flex;flex-wrap:wrap;gap:4px;align-items:center} .tsel .lbl{font-size:11px;color:var(--mute);margin-right:4px}\n.tsel .q-btn{font-size:11px;min-height:24px;padding:0 9px;text-transform:none;font-weight:600}\n.selrow{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px;width:100%} @media (max-width:1100px){.selrow{grid-template-columns:1fr 1fr}}\n.scanwrap{position:fixed;inset:0;overflow:auto;background:radial-gradient(1100px 460px at 8% -12%,rgba(192,132,252,.20),transparent 55%),radial-gradient(800px 380px at 100% 0%,rgba(46,139,61,.14),transparent 50%),#0b1220;padding:22px 28px 48px;color:#e6ebf5}\n.scanbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}\n.scanbar h2{margin:0;font-size:22px;letter-spacing:-.02em} .scanbar h2 span{color:#c084fc}\n.scanbar .sub{color:var(--mute);font-size:12.5px;margin-top:3px}\n.pills{display:flex;gap:6px;flex-wrap:wrap}\n.stats{display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap}\n.stat{background:#111a2e;border:1px solid #223052;border-radius:12px;padding:10px 14px;min-width:120px}\n.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums} .stat em{font-style:normal;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}\n.stat.hot{border-color:#c084fc} .stat.hot b{color:#c084fc} .stat.done{border-color:#2dd4bf} .stat.done b{color:#2dd4bf} .stat.ok b{color:#4ade80}\n.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}\n.scard{background:#111a2e;border:1px solid #223052;border-radius:14px;padding:12px 14px 10px;cursor:pointer}\n.scard.hot{border-color:#c084fc;background:linear-gradient(180deg,#221538,#111a2e 70%);box-shadow:0 0 0 1px rgba(192,132,252,.45),0 10px 30px rgba(192,132,252,.16);animation:crglow 2.6s ease-in-out infinite}\n.scard.done{border-color:#2dd4bf;background:linear-gradient(180deg,#0c2422,#111a2e 72%);box-shadow:0 0 0 1px rgba(45,212,191,.6),0 10px 28px rgba(45,212,191,.16)}\n@keyframes crglow{50%{box-shadow:0 0 0 1px #c084fc,0 0 26px rgba(192,132,252,.45)}}\n.stop{display:flex;align-items:center;justify-content:space-between;gap:8px} .stop b{font-size:15.5px;letter-spacing:.02em}\n.sname{color:var(--mute);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:2px 0 8px}\n.snums{display:grid;grid-template-columns:1.2fr 1.2fr .9fr 1.2fr .8fr;gap:6px} .snums.with-sb{grid-template-columns:1.05fr 1.05fr .75fr 1fr .7fr .55fr} .snums div{background:#0d1526;border-radius:8px;padding:5px 7px;min-width:0} .snums span{display:block;font-size:9px;letter-spacing:.07em;text-transform:uppercase;color:var(--mute)} .snums b{font-size:12px;font-weight:600}\n.snums .fr{color:#4ade80} .snums .cr{color:#c084fc} .snums .crw{color:#fff} .snums .ab{color:#4ade80} .snums .left{color:#fbbf24} .snums .hit{color:#2dd4bf} .snums .reached{color:#2dd4bf} .snums .sb{color:#c9a227} .snums .off{color:var(--mute)} .stat.sb{border-color:#c9a227} .stat.sb b{color:#c9a227} .sbdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#ff4d43;box-shadow:0 0 0 3px rgba(255,77,67,.22),0 0 12px #ff4d43;vertical-align:middle} .sbdot.on{background:#3ddc84;box-shadow:0 0 0 3px rgba(61,220,132,.22),0 0 12px #3ddc84} .snums .sbdot{display:block;margin:5px auto 1px}\n.sfoot{margin-top:8px;font-size:11px;color:var(--mute)}.sbgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}.sbcard{display:flex;flex-direction:column;align-items:stretch;gap:2px;background:#111a2e;border:1px solid #223052;border-radius:12px;padding:12px 14px 10px;cursor:pointer}.sbcard.on{border-color:#3ddc84;box-shadow:0 0 0 1px rgba(61,220,132,.35),0 8px 22px rgba(61,220,132,.12)}.sbcard .snums{grid-template-columns:1fr 1fr .9fr;margin-top:8px}.sbcard .sbdot{width:16px;height:16px;flex:0 0 auto}.sec.on{color:#3ddc84}.sec.off{color:#ff4d43}.stat.onb{border-color:#3ddc84}.stat.onb b{color:#3ddc84}.stat.offb{border-color:#ff4d43}.stat.offb b{color:#ff4d43}\n.badge{font-size:9.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:3px 8px;background:#1c283f;color:#9aa6c2}\n.badge.hot{background:#c084fc;color:#1a1030}\n.badge.done{background:#2dd4bf;color:#04221f}\n.sec{margin:18px 0 8px;font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}\n.sec.hot{color:#c084fc}\n.sec.done{color:#2dd4bf}\n.empty{padding:48px 10px;text-align:center;color:var(--mute)}\n.gate{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#d8d8d8;background:#000;background-image:radial-gradient(ellipse at 50% 42%,rgba(255,255,255,.07),transparent 42%),radial-gradient(ellipse at 50% 120%,rgba(0,0,0,0),#000 58%);overflow:hidden}\n.gate:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.18;background-image:radial-gradient(rgba(255,255,255,.35) .6px,transparent .7px);background-size:3px 3px}\n.gclock{position:absolute;top:34px;display:flex;flex-direction:column;gap:2px;min-width:92px;font-family:Inter,sans-serif;color:#c8c8c8;z-index:2}\n.gclock.l{left:36px;align-items:flex-start}.gclock.c{left:50%;transform:translateX(-50%);align-items:center}.gclock.r{right:36px;align-items:flex-end}\n.gclock i{width:7px;height:7px;border:1px solid #9a9a9a;display:block;margin-bottom:6px}\n.gclock em{font-style:normal;font-size:10px;letter-spacing:.22em}\n.gclock strong{font-weight:500;font-size:13px;letter-spacing:.28em}\n.gclock span{font-size:10px;letter-spacing:.16em;color:#8d8d8d}.gclock.credit{min-width:0}.gclock.credit em{letter-spacing:.34em}.gclock.credit strong{font-size:11px;letter-spacing:.16em;white-space:nowrap}\n.stage{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center}\n.plate{position:relative;width:min(760px,92vw);padding:34px 36px 22px;text-align:center;border:1px solid #9a9a9a;background:linear-gradient(180deg,#5a5a5a 0%,#2a2a2a 18%,#141414 46%,#3a3a3a 78%,#1a1a1a 100%);box-shadow:0 0 0 6px #050505,0 0 0 7px #2a2a2a,inset 0 1px 0 rgba(255,255,255,.55),inset 0 -18px 30px rgba(0,0,0,.45),0 30px 80px rgba(0,0,0,.65);overflow:hidden}\n.plate:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.16) 46%,transparent 58%);mix-blend-mode:screen}\n.corners{position:absolute;inset:10px;pointer-events:none}\n.corners span{position:absolute;width:14px;height:14px;border:1px solid rgba(255,255,255,.55)}\n.corners span:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}\n.corners span:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}\n.corners span:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}\n.corners span:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}\n.eyebrow{position:relative;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.46em;color:#e4e4e4}\n.plate h1{position:relative;margin:10px 0 0;display:flex;justify-content:center;gap:.08em;font-family:\'Bebas Neue\',Inter,sans-serif;font-size:clamp(64px,11vw,118px);font-weight:400;line-height:.82;letter-spacing:.02em;background:linear-gradient(180deg,#fff 0%,#d9d9d9 28%,#6e6e6e 52%,#f5f5f5 74%,#8a8a8a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 #111) drop-shadow(0 14px 10px rgba(0,0,0,.45))}\n.plate .rule{position:relative;height:1px;margin:16px 8px 12px;background:linear-gradient(90deg,transparent,#f2f2f2 20%,#f2f2f2 80%,transparent);box-shadow:0 1px 0 #000}\n.plate .meta{position:relative;display:flex;justify-content:center;gap:22px;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.34em;color:#ececec}\n.gprompt{position:relative;z-index:1;margin:34px 0 8px;font-family:\'Cinzel\',serif;font-size:18px;letter-spacing:.62em;color:#8f8f8f}\n.gate .q-field{position:relative;z-index:1;width:min(240px,64vw);margin-top:6px}\n.gate .q-field__control,.gate .q-field__control:before,.gate .q-field__control:after{background:transparent!important;border:0!important;box-shadow:none!important}\n.gate .q-field__bottom,.gate .q-field__label,.gate .q-field__append{display:none}\n.gate input{text-align:center;letter-spacing:.55em;font-size:18px;color:#f3f3f3!important;caret-color:#fff;border-bottom:1px solid #5c5c5c!important;padding-bottom:6px}\n.gate input:focus{border-bottom-color:#d0d0d0!important}\n.gdeny{position:relative;z-index:1;min-height:16px;margin-top:14px;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.42em;color:#bdbdbd}\n.gfoot{position:absolute;bottom:28px;z-index:1;font-size:10px;letter-spacing:.34em;color:#6a6a6a}\n.chartcard{padding-bottom:8px}.charthead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:2px}.chartnote{font-size:11px;color:var(--mute);margin-top:2px}.chartlegend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:8px 0 2px}.chartlegend span{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--mute)}.chartlegend i{width:16px;border-top-width:2px;border-top-style:dashed;display:inline-block}.chartlegend b{color:var(--ink);font-weight:600}.chartlegend em{font-style:normal;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--gold)}.pricechart{height:440px;width:100%}.chartempty{height:168px;display:flex;align-items:center;justify-content:center;color:var(--mute);font-size:13px}'
 def fmt(x):
     return '—' if x is None else f'{x:,.2f}'
+def candle_rows(src) -> list[tuple]:
+    """Daily candles as (date, open, close, low, high), with today's bar following the live price."""
+    df = getattr(src, 'df', None)
+    if df is None or len(df) == 0:
+        return []
+    out = []
+    for ts, row in df.iterrows():
+        d = pd.Timestamp(ts).date()
+        o, h, l, c = (float(row['Open']), float(row['High']), float(row['Low']), float(row['Close']))
+        out.append((d, o, c, min(l, o, c), max(h, o, c)))
+    live = getattr(src, 'sheet_date', None) or getattr(src, 'today_date', None)
+    px = getattr(src, 'ltp', None)
+    if live and px:
+        o = getattr(src, 'today_open', None) or px
+        h = getattr(src, 'today_high', None) or px
+        l = getattr(src, 'today_low', None) or px
+        h, l = (max(h, o, px), min(l, o, px))
+        bar = (live, float(o), float(px), float(l), float(h))
+        if out and out[-1][0] == live:
+            prev = out[-1]
+            out[-1] = (live, bar[1], bar[2], min(bar[3], prev[3]), max(bar[4], prev[4]))
+        elif not out or out[-1][0] < live:
+            out.append(bar)
+    return out
+def chart_level_specs(src, L):
+    """Name, price, colour, dash. Price line first, then the levels for the chosen timeframe."""
+    specs = []
+    if getattr(src, 'ltp', None):
+        specs.append(('Price', float(src.ltp), '#e6ebf5', 'solid'))
+    if L is None:
+        return specs
+    resis = L.dn[0][2] if L.dn else None
+    target = L.up[1][1] if len(L.up) > 1 else None
+    specs.extend([
+        ('Resis 1', resis, '#f0d48a', 'solid'),
+        ('Target', target, '#3ddc84', 'dashed'),
+        ('FR', src.full_range(L), '#4ade80', 'solid'),
+        ('CR', src.compulsory_range(L), '#c084fc', 'solid'),
+        ('BDP', L.bdp, '#1e88e5', 'dashed'),
+        ('WDP', L.wdp, '#fb8c00', 'dashed'),
+    ])
+    return [(n, float(v), c, d) for n, v, c, d in specs if v is not None]
+def chart_window(rows, zoom):
+    n = len(rows)
+    if n == 0:
+        return rows
+    if zoom and zoom[0] is not None and zoom[1] is not None:
+        start, end = zoom
+        a = max(0, min(n - 1, int(start / 100 * n)))
+        b = n if end >= 99.9 else max(a + 1, min(n, int(round(end / 100 * n))))
+        return rows[a:b] or rows
+    return rows[-min(120, n):]
+def chart_options(rows, levels, y0, y1, zoom_window):
+    dates = [d.strftime('%d %b %y') for d, *_ in rows]
+    data = [[round(o, 2), round(c, 2), round(lo, 2), round(h, 2)] for _, o, c, lo, h in rows]
+    marks = []
+    for name, val, color, dash in levels:
+        if y0 <= val <= y1:
+            marks.append({'yAxis': round(val, 2), 'lineStyle': {'color': color, 'type': dash, 'width': 1.25}, 'label': {'show': False}})
+    tip = 'function (ps) { var p = Array.isArray(ps) ? ps[0] : ps; var v = p.data || [0,0,0,0]; function n(x){ return Number(x).toLocaleString("en-IN", {minimumFractionDigits:2, maximumFractionDigits:2}); } return [p.axisValue, "Open " + n(v[0]), "High " + n(v[3]), "Low " + n(v[2]), "Close " + n(v[1])].join("<br/>"); }'
+    axis_fmt = 'function (v) { return Number(v).toLocaleString("en-IN", {maximumFractionDigits:2}); }'
+    opt = {
+        'backgroundColor': 'transparent',
+        'animation': False,
+        'grid': {'left': 8, 'right': 68, 'top': 18, 'bottom': 58},
+        'tooltip': {
+            'trigger': 'axis',
+            'axisPointer': {'type': 'cross', 'crossStyle': {'color': '#8b96b3'}, 'lineStyle': {'color': '#8b96b3', 'type': 'dashed'}, 'label': {'backgroundColor': '#16213a', 'color': '#e6ebf5'}},
+            'backgroundColor': '#111a2e',
+            'borderColor': '#223052',
+            'textStyle': {'color': '#e6ebf5', 'fontSize': 12},
+            ':formatter': tip,
+        },
+        'xAxis': {
+            'type': 'category', 'data': dates, 'boundaryGap': True,
+            'axisLine': {'lineStyle': {'color': '#223052'}}, 'axisTick': {'show': False},
+            'axisLabel': {'color': '#8b96b3', 'fontSize': 10}, 'splitLine': {'show': False},
+        },
+        'yAxis': {
+            'scale': True, 'position': 'right', 'min': round(y0, 2), 'max': round(y1, 2),
+            'axisLine': {'show': False}, 'axisTick': {'show': False},
+            'axisLabel': {'color': '#8b96b3', 'fontSize': 10, ':formatter': axis_fmt},
+            'splitLine': {'lineStyle': {'color': 'rgba(34,48,82,0.7)'}},
+        },
+        'series': [{
+            'type': 'candlestick', 'name': 'Price', 'data': data,
+            'itemStyle': {'color': '#2e8b3d', 'color0': '#d0342c', 'borderColor': '#3ddc84', 'borderColor0': '#f07167'},
+            'markLine': {'symbol': ['none', 'none'], 'silent': True, 'animation': False, 'data': marks},
+        }],
+    }
+    if zoom_window is not None:
+        start, end = zoom_window
+        bar = {'start': start, 'end': end, 'borderColor': '#223052', 'backgroundColor': '#0d1526', 'fillerColor': 'rgba(201,162,39,0.18)', 'handleStyle': {'color': '#c9a227', 'borderColor': '#c9a227'}, 'moveHandleStyle': {'color': '#223052'}, 'textStyle': {'color': '#8b96b3', 'fontSize': 10}, 'dataBackground': {'lineStyle': {'color': '#5b4bd6', 'width': 1}, 'areaStyle': {'color': 'rgba(91,75,214,0.28)'}}, 'selectedDataBackground': {'lineStyle': {'color': '#c9a227'}, 'areaStyle': {'color': 'rgba(201,162,39,0.18)'}}}
+        opt['dataZoom'] = [
+            {'type': 'inside', 'start': start, 'end': end, 'minValueSpan': 20, 'zoomOnMouseWheel': True, 'moveOnMouseWheel': False, 'moveOnMouseMove': True},
+            {'type': 'slider', 'height': 18, 'bottom': 8, **bar},
+        ]
+    return opt
 def table_html(L: TFLevels, ltp, red_ratio: int | None = None) -> str:
     cells = [('an', 0, L.anchor)]
     for i in range(8):
@@ -1057,7 +1155,7 @@ def main_ui():
     def page():
         """one independent session (widgets, instrument, timers) per browser tab / window"""
         src = DataSource(dhan)
-        state = {'sheet_date': None, 'levels': {}, 'adr': None, 'groups': groups_cache, 'busy': False}
+        state = {'sheet_date': None, 'levels': {}, 'adr': None, 'groups': groups_cache, 'busy': False, 'chart_tf': 'daily', 'chart_zoom': None, 'chart_ins': None}
         widgets = {}
         def load_master():
             if state['groups']:
@@ -1185,6 +1283,7 @@ def main_ui():
                 a = state['adr']
                 if 'adr' in widgets:
                     widgets['adr'].set_content('' if not a else f"<table class=\"lv\"><tr><td class=\"rl\">ADR</td><td class=\"ratio\">Open</td><td class=\"num g\">{fmt(a['open'])}</td><td class=\"ratio\">H5</td><td class=\"num dn\">{fmt(a['h5'])}</td><td class=\"ratio\">H10</td><td class=\"num dn\">{fmt(a['h10'])}</td><td class=\"ratio\">ADR5</td><td class=\"num g\">{fmt(a['adr5'])}</td></tr><tr><td class=\"rl\"></td><td class=\"ratio\"></td><td></td><td class=\"ratio\">L5</td><td class=\"num up\">{fmt(a['l5'])}</td><td class=\"ratio\">L10</td><td class=\"num up\">{fmt(a['l10'])}</td><td class=\"ratio\">ADR10</td><td class=\"num g\">{fmt(a['adr10'])}</td></tr></table>")
+                paint_chart()
         def conn_render():
             if 'conn' not in widgets:
                 return
@@ -1513,6 +1612,68 @@ def main_ui():
                     if scan['frames']:
                         ui.timer(0.1, refresh_scanner_live, once=True)
             d.open()
+        def paint_chart():
+            if 'chart' not in widgets:
+                return
+            rows = candle_rows(src)
+            if not rows:
+                widgets['chart'].set_visibility(False)
+                widgets['chart_empty'].set_visibility(True)
+                widgets['chart_legend'].set_content('')
+                return
+            widgets['chart'].set_visibility(True)
+            widgets['chart_empty'].set_visibility(False)
+            tf = state.get('chart_tf') or 'daily'
+            levels = chart_level_specs(src, state['levels'].get(tf))
+            ins_key = id(src.ins) if src.ins else None
+            fresh = state.get('chart_ins') != ins_key
+            if fresh:
+                state['chart_zoom'] = None
+                state['chart_ins'] = ins_key
+            shown = chart_window(rows, state.get('chart_zoom'))
+            lows = [r[3] for r in shown]
+            highs = [r[4] for r in shown]
+            lo, hi = (min(lows), max(highs))
+            span = max(hi - lo, hi * 0.01, 1)
+            y0, y1 = (lo - span * 0.08, hi + span * 0.1)
+            near = [v for _, v, _, _ in levels if y0 - span * 0.5 <= v <= y1 + span * 0.5]
+            if near:
+                y0 = min(y0, min(near) - span * 0.04)
+                y1 = max(y1, max(near) + span * 0.05)
+            bits = []
+            for name, val, color, dash in levels:
+                place = '<em>above</em>' if val > y1 else '<em>below</em>' if val < y0 else ''
+                bits.append(f'<span><i style="border-top-color:{color};border-top-style:{dash}"></i>{name} <b class="num">{fmt(val)}</b> {place}</span>')
+            widgets['chart_legend'].set_content('<div class="chartlegend">' + ''.join(bits) + '</div>')
+            if fresh or state.get('chart_zoom') is None:
+                n = len(rows)
+                start = 0 if n <= 120 else round(100 * (n - 120) / n, 2)
+                state['chart_zoom'] = (start, 100)
+            state['chart_echo'] = True
+            widgets['chart']._props['options'] = chart_options(rows, levels, y0, y1, state['chart_zoom'])
+            widgets['chart'].update()
+        def on_chart_zoom(e):
+            if state.pop('chart_echo', False):
+                return
+            args = e.args if isinstance(e.args, dict) else {}
+            batch = args.get('batch') if isinstance(args, dict) else None
+            if batch:
+                args = batch[0] or {}
+            start, end = (args.get('start'), args.get('end'))
+            if start is None or end is None:
+                return
+            prev = state.get('chart_zoom')
+            nxt = (round(float(start), 2), round(float(end), 2))
+            if prev and abs(prev[0] - nxt[0]) < 0.4 and abs(prev[1] - nxt[1]) < 0.4:
+                return
+            state['chart_zoom'] = nxt
+            paint_chart()
+        def set_chart_tf(key):
+            state['chart_tf'] = key
+            for k, b in widgets.get('cbtn', {}).items():
+                on = k == key
+                b.props(f"dense unelevated no-caps color={('amber' if on else 'grey-9')} text-color={('black' if on else 'grey-5')}")
+            paint_chart()
         with ui.column().classes('w-full max-w-[1600px] mx-auto p-3 gap-3'):
             with ui.element('div').classes('topbar'):
                 with ui.column().classes('gap-0'):
@@ -1548,6 +1709,21 @@ def main_ui():
                             ui.button('All', on_click=lambda: toggle_table('__all__')).props('dense flat no-caps color=amber')
                             ui.button('None', on_click=lambda: toggle_table('__none__')).props('dense flat no-caps color=amber')
                     widgets['tiles'] = ui.html('')
+            with ui.element('div').classes('card w-full chartcard'):
+                with ui.element('div').classes('charthead'):
+                    with ui.column().classes('gap-0'):
+                        ui.html('<h3>Chart</h3>')
+                        ui.label('Daily candles. Scroll to zoom, drag to move. The lines follow the timeframe you pick.').classes('chartnote')
+                    with ui.element('div').classes('tsel'):
+                        ui.html('<span class="lbl">Levels</span>')
+                        widgets['cbtn'] = {}
+                        for key, name in TFS:
+                            widgets['cbtn'][key] = ui.button(name, on_click=lambda e, k=key: set_chart_tf(k)).props(f"dense unelevated no-caps color={('amber' if key == 'daily' else 'grey-9')} text-color={('black' if key == 'daily' else 'grey-5')}")
+                widgets['chart_legend'] = ui.html('')
+                widgets['chart_empty'] = ui.html('<div class="chartempty">Choose an instrument to open its chart.</div>')
+                widgets['chart'] = ui.echart({'backgroundColor': 'transparent', 'series': []}).classes('w-full pricechart')
+                widgets['chart'].on('chart:datazoom', on_chart_zoom)
+                widgets['chart'].set_visibility(False)
             widgets['cards'] = {}
             with ui.element('div').classes('grid2'):
                 for key, name in TFS:
