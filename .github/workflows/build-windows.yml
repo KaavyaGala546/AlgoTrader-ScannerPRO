@@ -1,4 +1,5 @@
 name: Build ScannerPro.exe
+# Developer view Windows build
 
 on:
   workflow_dispatch:
