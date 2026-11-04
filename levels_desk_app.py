@@ -937,7 +937,7 @@ def table_html(L: TFLevels, ltp, red_ratio: int | None = None) -> str:
     h += '<tr><td class=\"rl\">DS</td>' + ''.join((td('ds', i, L.dn[i][0], 'g') for i in range(8))) + '</tr>'
     hb = ' hb' if ('bdp', 0) in hl else ''
     hw = ' hw' if ('wdp', 0) in hl else ''
-    h += f'<tr><td class=\"rl\">BDP / WDP</td><td class=\"bd\">BDP</td><td colspan=\"3\" class=\"num bd mag{hb}\" data-formula=\"Highest of the last 2 periods: high − 38.2% of that range\">{fmt(L.bdp)}</td><td class=\"wd\">WDP</td><td colspan=\"3\" class=\"num wd mag{hw}\" data-formula=\"Lowest of the last 2 periods: low + 38.2% of that range\">{fmt(L.wdp)}</td></tr></table>'
+    h += f'<tr><td class=\"rl\">BDP / WDP</td><td class=\"bd\">BDP</td><td colspan=\"3\" class=\"num bd mag{hb}\">{fmt(L.bdp)}</td><td class=\"wd\">WDP</td><td colspan=\"3\" class=\"num wd mag{hw}\">{fmt(L.wdp)}</td></tr></table>'
     return h
 NIFTY500_URL = 'https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv'
 def load_nifty500() -> list[tuple[str, str]]:
@@ -1448,18 +1448,10 @@ def main_ui():
                 a = state['adr']
                 D = state['levels'].get('daily')
                 fr = src.full_range(D)
-                def cell(k, v, cls='', formula=''):
-                    mag = ' mag' if formula else ''
-                    tip = f' data-formula="{formula.replace(chr(34), "&quot;")}"' if formula else ''
-                    return f'<div class=\"{cls}\"><span class=\"k\">{k}</span><span class=\"v num{mag}\"{tip}>{v}</span></div>'
+                def cell(k, v, cls=''):
+                    return f'<div class=\"{cls}\"><span class=\"k\">{k}</span><span class=\"v num\">{v}</span></div>'
                 adr_txt = f"{a['adr5']:,.0f} <span style=\"color:var(--mute)\">/</span> {a['adr10']:,.0f}" if a else '—'
-                fr_formula = ''
-                cr_formula = ''
-                if D is not None and D.rng is not None:
-                    day_low = src.period_low('daily')
-                    fr_formula = f'Day low {fmt(day_low)} + range {fmt(D.rng)}'
-                    cr_formula = f'FR {fmt(fr)} + 50% of range {fmt(D.rng)}'
-                widgets['tiles'].set_content('' if not ins else '<div class=\"kv\">' + cell('Prev close', fmt(src.prev_close)) + cell('Prev high', fmt(D.high) if D else '—') + cell('Prev low', fmt(D.low) if D else '—') + cell('Prev range', fmt(D.rng) if D else '—') + cell('FR', fmt(fr), 'fr', fr_formula) + cell('CR', fmt(src.compulsory_range(D)), 'cr' if src.cr_crossed(D) else 'crw', cr_formula) + cell('Day low', fmt(src.today_low)) + cell('Day high', fmt(src.today_high)) + cell('ADR 5 / 10', adr_txt) + cell('Day BDP', fmt(D.bdp) if D else '—', 'bd', 'Highest of the last 2 periods: high − 38.2% of that range') + cell('Day WDP', fmt(D.wdp) if D else '—', 'wd', 'Lowest of the last 2 periods: low + 38.2% of that range') + '</div>')
+                widgets['tiles'].set_content('' if not ins else '<div class=\"kv\">' + cell('Prev close', fmt(src.prev_close)) + cell('Prev high', fmt(D.high) if D else '—') + cell('Prev low', fmt(D.low) if D else '—') + cell('Prev range', fmt(D.rng) if D else '—') + cell('FR', fmt(fr), 'fr') + cell('CR', fmt(src.compulsory_range(D)), 'cr' if src.cr_crossed(D) else 'crw') + cell('Day low', fmt(src.today_low)) + cell('Day high', fmt(src.today_high)) + cell('ADR 5 / 10', adr_txt) + cell('Day BDP', fmt(D.bdp) if D else '—', 'bd') + cell('Day WDP', fmt(D.wdp) if D else '—', 'wd') + '</div>')
                 if 'brandsub' in widgets and src.error:
                         widgets['brandsub'].set_text(widgets['brandsub'].text + f'  ·  ⚠ {src.error}')
                 for key, _ in TFS:
@@ -1473,28 +1465,11 @@ def main_ui():
                             widgets[key]['table'].set_content('')
                         else:
                             br = src.fr_bracket(L)
-                            p_low = src.period_low(key)
-                            low_name = {'daily': 'Day', 'weekly': 'Week', 'monthly': 'Month', 'quarterly': 'Quarter', 'halfyearly': 'Half-year', 'yearly': 'Year'}[key]
-                            if br is None:
-                                cr_where = 'FR is below the first UP level'
-                            else:
-                                cr_where = f'FR sits between UP {fmt(br[1])} and UP {fmt(br[3])}' if br[3] is not None else f'FR sits above the last UP {fmt(br[1])}'
-                                trig = src.cr_trigger(L)
-                                third = L.up[2][0] if len(L.up) > 2 else None
-                                if src.cr_crossed(L):
-                                    cr_state = 'the higher CB was crossed and stays on'
-                                elif not src._purple_cb(L, trig):
-                                    cr_state = f'the higher CB is not above the 3rd CB cell ({fmt(third)})'
-                                else:
-                                    cr_state = 'the higher CB has not been crossed'
-                                cr_where = f'{cr_where}; {cr_state} ({fmt(trig)})'
                             period = L.period_start if L.period_start == L.period_end else L.period_start + ' → ' + L.period_end
-                            def stat(label, value, cls='', formula='', wide=False):
+                            def stat(label, value, cls='', wide=False):
                                 kind = ' class="wide"' if wide else ''
-                                tip = f' data-formula="{formula.replace(chr(34), "&quot;")}"' if formula else ''
-                                return f'<span{kind}><i>{label}</i><b class="num {cls} mag"{tip}>{value}</b></span>'
-                            fr_now = src.full_range(L)
-                            widgets[key]['meta'].set_content('<div class="meta">' + stat('Anchor', fmt(L.anchor)) + stat('Range', fmt(L.rng)) + stat('FR', fmt(fr_now), 'fr', f'{low_name} low {fmt(p_low)} + range {fmt(L.rng)}') + stat('CR', fmt(src.compulsory_range(L)), 'cr' if src.cr_crossed(L) else 'crw', f'{cr_where}. CR = FR {fmt(fr_now)} + 50% of range {fmt(L.rng)}') + stat('High', fmt(L.high)) + stat('Low', fmt(L.low)) + stat('TP', fmt(src.cr_trigger_price(L)), 'cr' if src.cr_crossed(L) else '', 'The higher CB whose cross turned CR purple') + stat('Timeframe', period, wide=True) + '</div>')
+                                return f'<span{kind}><i>{label}</i><b class="num {cls} mag">{value}</b></span>'
+                            widgets[key]['meta'].set_content('<div class="meta">' + stat('Anchor', fmt(L.anchor)) + stat('Range', fmt(L.rng)) + stat('FR', fmt(src.full_range(L)), 'fr') + stat('CR', fmt(src.compulsory_range(L)), 'cr' if src.cr_crossed(L) else 'crw') + stat('High', fmt(L.high)) + stat('Low', fmt(L.low)) + stat('TP', fmt(src.cr_trigger_price(L)), 'cr' if src.cr_crossed(L) else '') + stat('Timeframe', period, wide=True) + '</div>')
                             red = br[0] if br is not None and src.cr_crossed(L) else None
                             widgets[key]['table'].set_content(table_html(L, ltp, red))
                 a = state['adr']
@@ -2064,7 +2039,7 @@ else bootLoupe();
             paint_chart()
         with ui.element('div').classes('shell'):
             with ui.element('header').classes('menubar'):
-                ui.html('<div class="brand">Scan Trigger<small>Developer view</small></div>')
+                ui.html('<div class="brand">Scan Trigger<small>Client view</small></div>')
                 with ui.element('nav').classes('menunav'):
                     widgets['nav_over'] = ui.html('<div class="navitem on" role="button">Overview</div>')
                     widgets['nav_over'].on('click', lambda: show_view(None))
@@ -2191,7 +2166,7 @@ else bootLoupe();
     port = free_port(PORT)
     if port != PORT:
         print(f'Port {PORT} busy — using {port}.')
-    ui.run(title='Scan Trigger · Developer view', port=port, native=native, window_size=(1360, 900) if native else None, dark=False, reload=False, show=not native)
+    ui.run(title='Scan Trigger · Client view', port=port, native=native, window_size=(1360, 900) if native else None, dark=False, reload=False, show=not native)
 def check():
     print('Loading scrip master…')
     g = build_instruments(load_scrip_master())
