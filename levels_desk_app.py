@@ -1450,7 +1450,7 @@ def main_ui():
                 def cell(k, v, cls=''):
                     return f'<div class=\"{cls}\"><span class=\"k\">{k}</span><span class=\"v num\">{v}</span></div>'
                 adr_txt = f"{a['adr5']:,.0f} <span style=\"color:var(--mute)\">/</span> {a['adr10']:,.0f}" if a else '—'
-                widgets['tiles'].set_content('' if not ins else '<div class=\"kv\">' + cell('Prev close', fmt(src.prev_close)) + cell('Prev high', fmt(D.high) if D else '—') + cell('Prev low', fmt(D.low) if D else '—') + cell('Prev range', fmt(D.rng) if D else '—') + cell('<span title="Full Range = day low + prev range">FR</span>', fmt(fr), 'fr') + cell('<span title="Compulsory Range = FR + 50% of range. Purple once price trades above a higher CB that is above the 3rd CB cell, and it stays purple for the rest of this period">CR</span>', fmt(src.compulsory_range(D)), 'cr' if src.cr_crossed(D) else 'crw') + cell('Day low', fmt(src.today_low)) + cell('Day high', fmt(src.today_high)) + cell('ADR 5 / 10', adr_txt) + cell('Day BDP', fmt(D.bdp) if D else '—', 'bd') + cell('Day WDP', fmt(D.wdp) if D else '—', 'wd') + '</div>')
+                widgets['tiles'].set_content('' if not ins else '<div class=\"kv\">' + cell('Prev close', fmt(src.prev_close)) + cell('Prev high', fmt(D.high) if D else '—') + cell('Prev low', fmt(D.low) if D else '—') + cell('Prev range', fmt(D.rng) if D else '—') + cell('FR', fmt(fr), 'fr') + cell('CR', fmt(src.compulsory_range(D)), 'cr' if src.cr_crossed(D) else 'crw') + cell('Day low', fmt(src.today_low)) + cell('Day high', fmt(src.today_high)) + cell('ADR 5 / 10', adr_txt) + cell('Day BDP', fmt(D.bdp) if D else '—', 'bd') + cell('Day WDP', fmt(D.wdp) if D else '—', 'wd') + '</div>')
                 if 'brandsub' in widgets and src.error:
                         widgets['brandsub'].set_text(widgets['brandsub'].text + f'  ·  ⚠ {src.error}')
                 for key, _ in TFS:
@@ -1463,29 +1463,12 @@ def main_ui():
                             widgets[key]['meta'].set_content('<span class=\"meta\">select an instrument</span>')
                             widgets[key]['table'].set_content('')
                         else:
-                            p_low = src.period_low(key)
-                            low_name = {'daily': 'Day', 'weekly': 'Week', 'monthly': 'Month', 'quarterly': 'Quarter', 'halfyearly': 'Half-year', 'yearly': 'Year'}[key]
                             br = src.fr_bracket(L)
-                            if br is None:
-                                cr_tip = 'FR is below the first UP level'
-                            else:
-                                where = f"between UP {fmt(br[1])} and UP {fmt(br[3])}" if br[3] is not None else f"above the last UP {fmt(br[1])}"
-                                trig = src.cr_trigger(L)
-                                third = L.up[2][0] if len(L.up) > 2 else None
-                                if src.cr_crossed(L):
-                                    cr_state = 'higher CB was crossed this period and stays on'
-                                elif not src._purple_cb(L, trig):
-                                    cr_state = f'higher CB is not above the 3rd CB cell ({fmt(third)})'
-                                else:
-                                    cr_state = 'higher CB not crossed'
-                                cr_tip = f"FR {where}; " + cr_state + f" ({fmt(trig)})"
-                            cr_tip += f" · CR = FR + 50% of range {fmt(L.rng)}"
                             period = L.period_start if L.period_start == L.period_end else L.period_start + ' → ' + L.period_end
-                            def stat(label, value, cls='', title='', wide=False):
-                                tip = f' title="{title}"' if title else ''
+                            def stat(label, value, cls='', wide=False):
                                 kind = ' class="wide"' if wide else ''
-                                return f'<span{kind}{tip}><i>{label}</i><b class="num {cls} mag">{value}</b></span>'
-                            widgets[key]['meta'].set_content('<div class="meta">' + stat('Anchor', fmt(L.anchor)) + stat('Range', fmt(L.rng)) + stat('FR', fmt(src.full_range(L)), 'fr', f'{low_name} low {fmt(p_low)} + range {fmt(L.rng)}') + stat('CR', fmt(src.compulsory_range(L)), 'cr' if src.cr_crossed(L) else 'crw', cr_tip) + stat('High', fmt(L.high)) + stat('Low', fmt(L.low)) + stat('TP', fmt(src.cr_trigger_price(L)), 'cr' if src.cr_crossed(L) else '', 'Triggered price: the higher CB that was crossed to turn CR purple') + stat('Timeframe', period, wide=True) + '</div>')
+                                return f'<span{kind}><i>{label}</i><b class="num {cls} mag">{value}</b></span>'
+                            widgets[key]['meta'].set_content('<div class="meta">' + stat('Anchor', fmt(L.anchor)) + stat('Range', fmt(L.rng)) + stat('FR', fmt(src.full_range(L)), 'fr') + stat('CR', fmt(src.compulsory_range(L)), 'cr' if src.cr_crossed(L) else 'crw') + stat('High', fmt(L.high)) + stat('Low', fmt(L.low)) + stat('TP', fmt(src.cr_trigger_price(L)), 'cr' if src.cr_crossed(L) else '') + stat('Timeframe', period, wide=True) + '</div>')
                             red = br[0] if br is not None and src.cr_crossed(L) else None
                             widgets[key]['table'].set_content(table_html(L, ltp, red))
                 a = state['adr']
@@ -1656,6 +1639,8 @@ function bootLoupe() {
     el.classList.add('hot');
     em.textContent = labelFor(el);
     strong.textContent = text;
+    el.removeAttribute('title');
+    if (el.parentElement) el.parentElement.removeAttribute('title');
     loupe.classList.add('show');
     const r = el.getBoundingClientRect();
     const w = loupe.offsetWidth;
@@ -2051,7 +2036,7 @@ else bootLoupe();
             paint_chart()
         with ui.element('div').classes('shell'):
             with ui.element('header').classes('menubar'):
-                ui.html('<div class="brand">Scan Trigger<small>Level desk</small></div>')
+                ui.html('<div class="brand">Scan Trigger<small>Client view</small></div>')
                 with ui.element('nav').classes('menunav'):
                     widgets['nav_over'] = ui.html('<div class="navitem on" role="button">Overview</div>')
                     widgets['nav_over'].on('click', lambda: show_view(None))
@@ -2178,7 +2163,7 @@ else bootLoupe();
     port = free_port(PORT)
     if port != PORT:
         print(f'Port {PORT} busy — using {port}.')
-    ui.run(title='Scan Trigger', port=port, native=native, window_size=(1360, 900) if native else None, dark=False, reload=False, show=not native)
+    ui.run(title='Scan Trigger · Client view', port=port, native=native, window_size=(1360, 900) if native else None, dark=False, reload=False, show=not native)
 def check():
     print('Loading scrip master…')
     g = build_instruments(load_scrip_master())
