@@ -15,8 +15,8 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install --upgrade pip
       - run: python -m pip install -r requirements.txt
-      - run: nicegui-pack --onefile --windowed --name ScannerPro levels_desk_app.py
+      - run: nicegui-pack --onefile --windowed --name ScanTrigger-Developer levels_desk_app.py
       - uses: actions/upload-artifact@v5
         with:
-          name: Scanner-Pro-CR-FR
-          path: dist/ScannerPro.exe
+          name: Developer-view
+          path: dist/ScanTrigger-Developer.exe
