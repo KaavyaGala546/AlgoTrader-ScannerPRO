@@ -11,6 +11,7 @@ import time
 import datetime as dt
 from dataclasses import dataclass, field
 from pathlib import Path
+import asyncio
 import pandas as pd
 import requests
 GATE_CODE = 'ST26'
@@ -789,7 +790,7 @@ class DataSource:
                   f"{cl_name} {num(cl)} is {side(close_ok, 'between', 'outside')} DS 1 {ds1:,.2f} and DS 3 {ds3:,.2f}. "
                   f"Price {num(self.ltp)} is {side(crossed, 'above', 'not above')} Resis 1 {resis1:,.2f}.")
         return (is_sb, green, detail)
-CSS = '@import url(\'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Bebas+Neue&family=Cinzel:wght@500;700&display=swap\');\n:root{--bg:#f4f6f8;--panel:#ffffff;--panel2:#f8fafc;--line:#e7e9ee;--ink:#101828;--mute:#667085;--gold:#b54708;\n      --up:#17803d;--dn:#d92d20;--grey:#eef2f6;--greyink:#344054;--anchor:#6941c6;--bdp:#1570ef;--wdp:#dc6803;--hl:#f5c451;--hl2:#ffffff;--blue:#1570ef}\nhtml,body{background:var(--bg)!important;color:var(--ink);font-family:Inter,Segoe UI,Roboto,sans-serif}\n.q-page,.nicegui-content,.q-page-container{background:var(--bg);padding:0!important}\n.num{font-family:\'JetBrains Mono\',Consolas,monospace;font-variant-numeric:tabular-nums}\n.shell{display:flex;flex-direction:column;min-height:100vh;width:100%;max-width:100%;min-width:0;background:var(--bg)}\n.menubar{position:sticky;top:0;z-index:60;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-height:48px;padding:6px 14px;background:rgba(255,255,255,.92);backdrop-filter:saturate(1.2) blur(12px);border-bottom:1px solid var(--line);box-sizing:border-box}\n.menubar .brand{display:flex;align-items:center;gap:0;padding:0;font-size:15px;font-weight:600;letter-spacing:-.03em;white-space:nowrap}\n.menubar .brand:before{content:"";width:7px;height:7px;margin-right:8px;border-radius:2px;background:#6941c6;box-shadow:0 0 0 3px rgba(105,65,198,.16)}\n.menubar .brand small{display:inline;margin:0;font-size:11px;font-weight:500;color:#98a2b3}\n.menubar .brand small:before{content:"·";margin:0 7px;color:#d0d5dd}\n.menunav{display:flex;align-items:center;gap:1px;padding:2px;background:#f2f4f7;border:1px solid #e7e9ee;border-radius:999px;flex:0 0 auto}\n.navitem{margin:0;border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:600;color:#475467;background:transparent;white-space:nowrap;cursor:pointer}\n.navitem.on{background:#fff;color:#101828;box-shadow:0 1px 2px rgba(16,24,40,.08)}\n.menunav .navbtn{width:auto;min-height:28px;border-radius:999px;color:#475467!important;font-weight:600;font-size:12.5px;text-transform:none;padding:0 11px}\n.menunav .navbtn:hover{background:rgba(255,255,255,.7)}\n.menunav .navbtn.scan{color:#6941c6!important;background:rgba(105,65,198,.14)}\n.menunav .navbtn.bdp{color:#1570ef!important;background:rgba(21,112,239,.14)}\n.menunav .navbtn.sb{color:#b54708!important;background:rgba(181,71,8,.14)}\n.menunav .navbtn.scan:hover{background:rgba(105,65,198,.24)}\n.menunav .navbtn.bdp:hover{background:rgba(21,112,239,.24)}\n.menunav .navbtn.sb:hover{background:rgba(181,71,8,.24)}\n.menunav .navbtn.on{box-shadow:inset 0 0 0 1.5px currentColor}\n@layer theme{.menunav .navbtn.scan{color:#6941c6!important}.menunav .navbtn.bdp{color:#1570ef!important}.menunav .navbtn.sb{color:#b54708!important}body.body--dark .menunav .navbtn.scan{color:#d6bbfb!important}body.body--dark .menunav .navbtn.bdp{color:#7dd3fc!important}body.body--dark .menunav .navbtn.sb{color:#f5c451!important}}\n.menusub{flex:1 1 120px;order:0;min-width:0;font-size:12px;font-weight:500;color:#98a2b3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1}\n.menuend{margin-left:auto;display:flex;align-items:center;gap:6px;flex:0 0 auto;padding-left:10px;position:relative}\n.menuend:before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:1px;background:var(--line)}\n.menuend .q-btn{width:auto;flex:0 0 auto;min-height:28px;padding:0 10px;font-size:12px;text-transform:none;font-weight:600;border-radius:999px}\n.menuend .themebtn{width:28px;min-width:28px;height:28px;padding:0}\n.menuend .themebtn .block{display:none!important}\n.menuend .themebtn .q-icon{margin:0!important}\n.menuend .q-select{min-width:132px;flex:0 0 auto}\n.menuend .q-field__control{height:28px;min-height:28px;border-radius:999px}\n.menuend .q-field__marginal{height:28px}\n.menuend .q-field__native,.menuend .q-field__input{font-size:12px;font-weight:600}\n.menuend .conn{padding:3px 8px;font-size:11px;background:#f8fafc}\n.maincol{width:100%;padding:12px 0 28px;display:flex;flex-direction:column;gap:12px;overflow-x:clip}\n.band{width:calc(100% - 32px)!important;margin-left:16px;margin-right:16px;box-sizing:border-box}\n.bleed{border-radius:0;border-left:0;border-right:0;box-shadow:none;width:100%}\n.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 1px 2px rgba(16,24,40,.04)}\n.card h3{margin:0;font-size:15px;font-weight:600;color:var(--ink);white-space:nowrap;line-height:1.2}\n.cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 8px;flex-wrap:wrap}\n.cardhead>*:last-child{flex:1 0 100%}\n.meta{font-size:12px;color:var(--mute)} .meta b{color:var(--ink);font-weight:600}\n.sumrow{display:flex;flex-wrap:wrap;gap:8px;width:100%;margin-top:10px}\n.sumrow>div{flex:1 1 0;display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0;background:#eef2f6;border:1px solid var(--line);border-radius:10px;padding:9px 12px;overflow:hidden}\n.sumrow span{font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#667085}\n.sumrow b{font-size:15px;font-weight:700;line-height:1.15;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.sumrow b.fr{color:#067647}\n.sumrow b.cr{color:#6941c6}\ntable.lv{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed;margin:0}\ntable.lv td{padding:4px 2px;text-align:center;border-radius:4px;font-size:11.5px;white-space:nowrap;letter-spacing:-.01em}\ntable.lv td.rl{text-align:right;padding-right:6px;color:var(--mute);font-size:11px;font-weight:500;width:58px;background:transparent}\ntable.lv td.ratio{color:var(--gold);font-weight:700;font-size:10.5px;background:transparent}\ntable.lv td.ratio.rr{background:var(--dn);color:#fff}\ntable.lv td.g{background:var(--grey);color:var(--greyink)}\ntable.lv td.up{background:var(--up);color:#fff;font-weight:700}\ntable.lv td.dn{background:var(--dn);color:#fff;font-weight:700}\ntable.lv td.an{background:var(--anchor);color:#fff;font-weight:700}\ntable.lv td.bd{background:var(--bdp);color:#fff;font-weight:700}\ntable.lv td.wd{background:var(--wdp);color:#fff;font-weight:700}\ntable.lv td.hl{background:var(--hl)!important;color:#1a1d26!important;box-shadow:inset 0 0 0 2px #101828}\ntable.lv td.hb,table.lv td.hw{background:#fff!important;color:#101828!important;box-shadow:inset 0 0 0 2px #101828}\n.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px}\n.crumb{font-size:12px;color:#98a2b3;font-weight:600}\n.topbar .sub{color:var(--ink);font-size:20px;font-weight:700;letter-spacing:-.02em}\n.brand{font-size:18px;font-weight:700;letter-spacing:-.03em;color:#101828;padding:0 8px 4px}\n.brand small{display:block;margin-top:2px;font-size:12px;font-weight:500;letter-spacing:0;color:var(--mute)}\n.conn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:600;border:1px solid var(--line);background:#fff;color:#344054}\n.conn .dot{width:8px;height:8px;border-radius:50%;background:#f04438}\n.conn.on .dot{background:#12b76a}\n.hero{display:flex;flex-direction:column;gap:12px}\n.hero .top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}\n.hero .name{font-size:22px;font-weight:700;color:#101828;letter-spacing:-.02em}\n.hero .sub{font-size:13px;color:var(--mute)}\n.hero .lv{font-size:28px;font-weight:700;color:#101828}\n.hero .lc{font-size:14px;font-weight:600}\n.kv{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}\n.kv div{padding:10px 12px;background:#fff;border:1px solid var(--line);border-radius:12px;min-width:0;box-shadow:0 1px 2px rgba(16,24,40,.04)}\n.kv .k{display:block;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#98a2b3}\n.kv .v{font-size:16px;font-weight:700;color:#101828}\n.kv .bd .v{color:var(--bdp)} .kv .wd .v{color:var(--wdp)} .kv .fr .v,.meta b.fr{color:#067647} .kv .cr .v,.meta b.cr{color:#6941c6} .kv .crw .v,.meta b.crw{color:#101828}\n@media (max-width:1400px){.kv{grid-template-columns:repeat(3,1fr)}}\n.legend{display:flex;flex-wrap:wrap;gap:14px;padding:0 4px}\n.legend span{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#475467}\n.legend i{width:12px;height:12px;border-radius:4px;display:inline-block}\n.tsel{display:flex;flex-wrap:wrap;gap:6px;align-items:center}\n.tsel .lbl{font-size:12px;font-weight:600;color:#667085;margin-right:2px}\n.tsel .q-btn{font-size:12px;min-height:30px;padding:0 12px;text-transform:none;font-weight:600;border-radius:999px}\n.selrow{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px}\n@media (max-width:1100px){.selrow{grid-template-columns:1fr 1fr}}\n.scanwrap{background:var(--bg);padding:18px 28px 48px;color:var(--ink);min-height:calc(100vh - 48px)}\n.scanbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}\n.scanbar h2{margin:0;font-size:26px;letter-spacing:-.03em;color:#101828}\n.scanbar h2 span{color:#6941c6}\n.scanbar .sub{color:#667085;font-size:13px;margin-top:4px;max-width:820px}\n.pills{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}\n.stats{display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap}\n.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:120px;box-shadow:0 1px 2px rgba(16,24,40,.04)}\n.stat b{display:block;font-size:22px;color:#101828} .stat em{font-style:normal;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#98a2b3}\n.stat.hot{border-color:#d6bbfb} .stat.hot b{color:#6941c6}\n.stat.done{border-color:#99f6e4} .stat.done b{color:#0f766e}\n.stat.fail{border-color:#fda29b} .stat.fail b{color:#d92d20}\n.stat.ok b{color:#067647}\n.stat.bx{border-color:#b2ddff} .stat.bx b{color:#1570ef}\n.stat.sb{border-color:#f9dbaf} .stat.sb b{color:#b54708}\n.stat.onb{border-color:#abefc6} .stat.onb b{color:#067647}\n.stat.offb{border-color:#fda29b} .stat.offb b{color:#d92d20}\n.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:12px}\n.scard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.04)}\n.scard:hover{border-color:#d0d5dd;box-shadow:0 8px 20px rgba(16,24,40,.06)}\n.scard.hot{border-color:#d6bbfb;background:#faf5ff}\n.scard.done{border-color:#99f6e4;background:#f0fdfa}\n.scard.fail{border-color:#fda29b;background:#fff6f5}\n.scard.bx{border-color:#b2ddff;background:#f5f9ff}\n.badge{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:4px 8px;background:#f2f4f7;color:#344054}\n.badge.hot{background:#6941c6;color:#fff}\n.badge.done{background:#0f766e;color:#fff}\n.badge.fail{background:#d92d20;color:#fff}\n.badge.bx{background:#1570ef;color:#fff}\n.sec{margin:18px 0 8px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#667085}\n.sec.hot{color:#6941c6}.sec.done{color:#0f766e}.sec.fail{color:#d92d20}.sec.bx{color:#1570ef}.sec.on{color:#067647}.sec.off{color:#d92d20}\n.stop{display:flex;align-items:center;justify-content:space-between;gap:8px}\n.stop b{font-size:16px;color:#101828}\n.sname{color:#667085;font-size:12px;margin:2px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.snums{display:grid;grid-template-columns:1.2fr 1.2fr .9fr 1.2fr .8fr;gap:6px}\n.snums.with-sb{grid-template-columns:1.05fr 1.05fr .75fr 1fr .7fr .55fr}\n.snums div{background:#f8fafc;border:1px solid #eef2f6;border-radius:8px;padding:6px 8px;min-width:0}\n.snums span{display:block;font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:#98a2b3}\n.snums b{font-size:13px;font-weight:700;color:#101828}\n.snums .fr{color:#067647}.snums .cr{color:#6941c6}.snums .crw{color:#101828}.snums .ab{color:#067647}.snums .left{color:#b54708}.snums .hit,.snums .reached{color:#0f766e}.snums .fail{color:#d92d20}.snums .sb{color:#b54708}.snums .off{color:#98a2b3}\n.sfoot{margin-top:8px;font-size:12px;color:#667085}\n.brail{position:relative;height:36px;margin:12px 0 6px;background:#eef2f6;border:1px solid #e7e9ee;border-radius:999px}\n.brail .mk{position:absolute;top:8px;bottom:8px;width:3px;border-radius:2px}\n.brail .mk.b{background:#1570ef}.brail .mk.g{background:#dc6803}.brail .mk.a{background:#36bffa}\n.brail .px{position:absolute;top:50%;width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #1570ef;box-shadow:0 0 0 4px rgba(21,112,239,.18);transform:translate(-50%,-50%)}\n.bkey{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#667085}\n.bkey i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle}\n.bkey i.b{background:#1570ef}.bkey i.g{background:#dc6803}.bkey i.a{background:#36bffa}.bkey i.p{background:#fff;border:2px solid #1570ef;border-radius:50%;width:7px;height:7px}\n.sbgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}\n.sbcard{display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer}\n.sbcard.on{border-color:#75e0a7;background:#f6fef9}\n.sbcard .snums{grid-template-columns:1fr 1fr .9fr;margin-top:8px}\n.sbdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#d92d20;vertical-align:middle}\n.sbdot.on{background:#12b76a}\n.snums .sbdot{display:block;margin:5px auto 1px}\n.sbcard .sbdot{width:16px;height:16px}\n.empty{padding:48px 10px;text-align:center;color:#667085}\n.gate{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#d8d8d8;background:#000;background-image:radial-gradient(ellipse at 50% 42%,rgba(255,255,255,.07),transparent 42%),radial-gradient(ellipse at 50% 120%,rgba(0,0,0,0),#000 58%);overflow:hidden}\n.gate:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.18;background-image:radial-gradient(rgba(255,255,255,.35) .6px,transparent .7px);background-size:3px 3px}\n.gclock{position:absolute;top:34px;display:flex;flex-direction:column;gap:2px;min-width:92px;font-family:Inter,sans-serif;color:#c8c8c8;z-index:2}\n.gclock.l{left:36px;align-items:flex-start}.gclock.c{left:50%;transform:translateX(-50%);align-items:center}.gclock.r{right:36px;align-items:flex-end}\n.gclock i{width:7px;height:7px;border:1px solid #9a9a9a;display:block;margin-bottom:6px}\n.gclock em{font-style:normal;font-size:10px;letter-spacing:.22em}\n.gclock strong{font-weight:500;font-size:13px;letter-spacing:.28em}\n.gclock span{font-size:10px;letter-spacing:.16em;color:#8d8d8d}.gclock.credit{min-width:0}.gclock.credit em{letter-spacing:.34em}.gclock.credit strong{font-size:11px;letter-spacing:.16em;white-space:nowrap}\n.stage{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center}\n.plate{position:relative;width:min(760px,92vw);padding:34px 36px 22px;text-align:center;border:1px solid #9a9a9a;background:linear-gradient(180deg,#5a5a5a 0%,#2a2a2a 18%,#141414 46%,#3a3a3a 78%,#1a1a1a 100%);box-shadow:0 0 0 6px #050505,0 0 0 7px #2a2a2a,inset 0 1px 0 rgba(255,255,255,.55),inset 0 -18px 30px rgba(0,0,0,.45),0 30px 80px rgba(0,0,0,.65);overflow:hidden}\n.plate:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.16) 46%,transparent 58%);mix-blend-mode:screen}\n.corners{position:absolute;inset:10px;pointer-events:none}\n.corners span{position:absolute;width:14px;height:14px;border:1px solid rgba(255,255,255,.55)}\n.corners span:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}\n.corners span:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}\n.corners span:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}\n.corners span:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}\n.eyebrow{position:relative;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.46em;color:#e4e4e4}\n.plate h1{position:relative;margin:10px 0 0;display:flex;justify-content:center;gap:.08em;font-family:\'Bebas Neue\',Inter,sans-serif;font-size:clamp(64px,11vw,118px);font-weight:400;line-height:.82;letter-spacing:.02em;background:linear-gradient(180deg,#fff 0%,#d9d9d9 28%,#6e6e6e 52%,#f5f5f5 74%,#8a8a8a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 #111) drop-shadow(0 14px 10px rgba(0,0,0,.45))}\n.plate .rule{position:relative;height:1px;margin:16px 8px 12px;background:linear-gradient(90deg,transparent,#f2f2f2 20%,#f2f2f2 80%,transparent);box-shadow:0 1px 0 #000}\n.plate .meta{position:relative;display:flex;justify-content:center;gap:22px;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.34em;color:#ececec}\n.gprompt{position:relative;z-index:1;margin:34px 0 8px;font-family:\'Cinzel\',serif;font-size:18px;letter-spacing:.62em;color:#8f8f8f}\n.gate .q-field{position:relative;z-index:1;width:min(240px,64vw);margin-top:6px}\n.gate .q-field__control,.gate .q-field__control:before,.gate .q-field__control:after{background:transparent!important;border:0!important;box-shadow:none!important}\n.gate .q-field__bottom,.gate .q-field__label,.gate .q-field__append{display:none}\n.gate input{text-align:center;letter-spacing:.55em;font-size:18px;color:#f3f3f3!important;caret-color:#fff;border-bottom:1px solid #5c5c5c!important;padding-bottom:6px}\n.gate input:focus{border-bottom-color:#d0d0d0!important}\n.gdeny{position:relative;z-index:1;min-height:16px;margin-top:14px;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.42em;color:#bdbdbd}\n.gfoot{position:absolute;bottom:28px;z-index:1;font-size:10px;letter-spacing:.34em;color:#6a6a6a}\n.chartcard{padding:10px 0 0}\n.charthead,.chartlegend{padding-left:16px;padding-right:16px}\n.charthead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:2px}\n.chartnote{font-size:12px;color:#667085;margin-top:2px}\n.chartlegend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:8px 0 2px}\n.chartlegend span{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#667085}\n.chartlegend i{width:16px;border-top-width:2px;display:inline-block}\n.chartlegend b{color:#101828;font-weight:600}\n.chartlegend em{font-style:normal;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#b54708}\n.pricechart{height:min(62vh,720px);min-height:480px;width:100%}\n.grid2>.bleed{padding:14px 16px}\n.legend.foot{padding:2px 16px 0}\n.maincol.multi{gap:6px;padding-top:6px;padding-bottom:6px}\n.maincol.multi>.band{padding:8px 12px}\n.maincol.multi .hero{gap:6px}\n.maincol.multi .hero .name{font-size:16px;line-height:1.1}\n.maincol.multi .hero .lv{font-size:20px;line-height:1.05}\n.maincol.multi .hero .top{align-items:center}\n.maincol.multi .tsel .q-btn{min-height:26px;padding:0 8px;font-size:11px}\n.maincol.multi .kv{grid-template-columns:repeat(6,1fr);gap:4px}\n.maincol.multi .kv div{padding:4px 8px}\n.maincol.multi .kv .k{font-size:10px;line-height:1.1}\n.maincol.multi .kv .v{font-size:13px;line-height:1.1}\n.tcard{padding:9px 12px 10px;border-radius:12px;min-width:0}\n.tcard h3{font-size:13.5px;line-height:1.2}\n.tcard .cardhead{flex-direction:column;align-items:stretch;gap:6px;margin:0 0 6px}\n.tcard .cardhead>*:last-child{flex:none;width:100%;min-width:0}\n.tcard .meta{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px 8px;width:100%;font-size:11px;white-space:normal;overflow:visible;text-overflow:clip}\n.tcard .meta>span{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 0}\n.tcard .meta>span.wide{flex:1 0 100%}\n.tcard .meta i{font-style:normal;font-size:9px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);line-height:1.1}\n.tcard .meta b{font-size:11px;font-weight:600;line-height:1.2;white-space:nowrap}\n.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:100%;min-width:0;padding:0 12px 12px;box-sizing:border-box}\n@media (max-width:1100px){.grid2{grid-template-columns:1fr}}\n.mag{cursor:zoom-in}\n.mag.hot{outline:2px solid #6941c6;outline-offset:1px;border-radius:4px}\n.loupe{position:fixed;z-index:80;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:88px;padding:8px 14px 10px;border-radius:12px;background:#101828;color:#fff;box-shadow:0 14px 36px rgba(16,24,40,.28);pointer-events:none;opacity:0;visibility:hidden;transform:translateY(6px)}\n.loupe.show{opacity:1;visibility:visible;transform:none;transition:opacity .12s ease,transform .12s ease}\n.loupe em{font-style:normal;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#d0d5dd}\n.loupe strong{font-family:\'JetBrains Mono\',Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:-.03em;line-height:1.05;font-variant-numeric:tabular-nums}\n.loupe small{display:block;max-width:280px;margin-top:4px;font-size:12px;font-weight:500;line-height:1.35;letter-spacing:0;color:#d0d5dd;white-space:normal}\n.loupe small:empty{display:none}\n.chartempty{height:168px;display:flex;align-items:center;justify-content:center;color:#667085;font-size:13px}\n'
+CSS = '@import url(\'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Bebas+Neue&family=Cinzel:wght@500;700&display=swap\');\n:root{--bg:#f4f6f8;--panel:#ffffff;--panel2:#f8fafc;--line:#e7e9ee;--ink:#101828;--mute:#667085;--gold:#b54708;\n      --up:#17803d;--dn:#d92d20;--grey:#eef2f6;--greyink:#344054;--anchor:#6941c6;--bdp:#1570ef;--wdp:#dc6803;--hl:#f5c451;--hl2:#ffffff;--blue:#1570ef}\nhtml,body{background:var(--bg)!important;color:var(--ink);font-family:Inter,Segoe UI,Roboto,sans-serif}\n.q-page,.nicegui-content,.q-page-container{background:var(--bg);padding:0!important}\n.num{font-family:\'JetBrains Mono\',Consolas,monospace;font-variant-numeric:tabular-nums}\n.shell{display:flex;flex-direction:column;min-height:100vh;width:100%;max-width:100%;min-width:0;background:var(--bg)}\n.menubar{position:sticky;top:0;z-index:60;display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;min-height:48px;padding:6px 14px;background:rgba(255,255,255,.92);backdrop-filter:saturate(1.2) blur(12px);border-bottom:1px solid var(--line);box-sizing:border-box}\n.menubar .brand{display:flex;align-items:center;gap:0;padding:0;font-size:15px;font-weight:600;letter-spacing:-.03em;white-space:nowrap}\n.menubar .brand:before{content:"";width:7px;height:7px;margin-right:8px;border-radius:2px;background:#6941c6;box-shadow:0 0 0 3px rgba(105,65,198,.16)}\n.menubar .brand small{display:inline;margin:0;font-size:11px;font-weight:500;color:#98a2b3}\n.menubar .brand small:before{content:"·";margin:0 7px;color:#d0d5dd}\n.menunav{display:flex;align-items:center;gap:1px;padding:2px;background:#f2f4f7;border:1px solid #e7e9ee;border-radius:999px;flex:0 0 auto}\n.navitem{margin:0;border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:600;color:#475467;background:transparent;white-space:nowrap;cursor:pointer}\n.navitem.on{background:#fff;color:#101828;box-shadow:0 1px 2px rgba(16,24,40,.08)}\n.menunav .navbtn{width:auto;min-height:28px;border-radius:999px;color:#475467!important;font-weight:600;font-size:12.5px;text-transform:none;padding:0 11px}\n.menunav .navbtn:hover{background:rgba(255,255,255,.7)}\n.menunav .navbtn.scan{color:#6941c6!important;background:rgba(105,65,198,.14)}\n.menunav .navbtn.bdp{color:#1570ef!important;background:rgba(21,112,239,.14)}\n.menunav .navbtn.sb{color:#b54708!important;background:rgba(181,71,8,.14)}\n.menunav .navbtn.scan:hover{background:rgba(105,65,198,.24)}\n.menunav .navbtn.bdp:hover{background:rgba(21,112,239,.24)}\n.menunav .navbtn.sb:hover{background:rgba(181,71,8,.24)}\n.menunav .navbtn.on{box-shadow:inset 0 0 0 1.5px currentColor}\n@layer theme{.menunav .navbtn.scan{color:#6941c6!important}.menunav .navbtn.bdp{color:#1570ef!important}.menunav .navbtn.sb{color:#b54708!important}body.body--dark .menunav .navbtn.scan{color:#d6bbfb!important}body.body--dark .menunav .navbtn.bdp{color:#7dd3fc!important}body.body--dark .menunav .navbtn.sb{color:#f5c451!important}}\n.menusub{flex:1 1 120px;order:0;min-width:0;font-size:12px;font-weight:500;color:#98a2b3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:1}\n.menuend{margin-left:auto;display:flex;align-items:center;gap:6px;flex:0 0 auto;padding-left:10px;position:relative}\n.menuend:before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:1px;background:var(--line)}\n.menuend .q-btn{width:auto;flex:0 0 auto;min-height:28px;padding:0 10px;font-size:12px;text-transform:none;font-weight:600;border-radius:999px}\n.menuend .themebtn{width:28px;min-width:28px;height:28px;padding:0}\n.menuend .themebtn .block{display:none!important}\n.menuend .themebtn .q-icon{margin:0!important}\n.menuend .q-select{min-width:148px;flex:0 0 auto;align-self:center}\n.menuend .q-field__control{height:28px!important;min-height:28px!important;border-radius:999px;align-items:center}\n.menuend .q-field__marginal{height:28px!important;min-height:28px!important}\n.menuend .q-field__native,.menuend .q-field__input{min-height:28px!important;height:28px!important;padding:0!important;font-size:12px;font-weight:600;line-height:28px;align-items:center}\n.menuend .q-field__append{height:28px!important;min-height:28px!important;padding:0}\n.menuend .q-select .q-icon{font-size:16px}\n.menuend .conn{padding:3px 8px;font-size:11px;background:#f8fafc}\n.maincol{width:100%;padding:12px 0 28px;display:flex;flex-direction:column;gap:12px;overflow-x:clip}\n.band{width:calc(100% - 32px)!important;margin-left:16px;margin-right:16px;box-sizing:border-box}\n.bleed{border-radius:0;border-left:0;border-right:0;box-shadow:none;width:100%}\n.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 1px 2px rgba(16,24,40,.04)}\n.card h3{margin:0;font-size:15px;font-weight:600;color:var(--ink);white-space:nowrap;line-height:1.2}\n.cardhead{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 8px;flex-wrap:wrap}\n.cardhead>*:last-child{flex:1 0 100%}\n.meta{font-size:12px;color:var(--mute)} .meta b{color:var(--ink);font-weight:600}\n.sumrow{display:flex;flex-wrap:wrap;gap:8px;width:100%;margin-top:10px}\n.sumrow>div{flex:1 1 0;display:flex;flex-direction:column;justify-content:center;gap:4px;min-width:0;background:#eef2f6;border:1px solid var(--line);border-radius:10px;padding:9px 12px;overflow:hidden}\n.sumrow span{font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#667085}\n.sumrow b{font-size:15px;font-weight:700;line-height:1.15;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.sumrow b.fr{color:#067647}\n.sumrow b.cr{color:#6941c6}\ntable.lv{border-collapse:separate;border-spacing:2px;width:100%;table-layout:fixed;margin:0}\ntable.lv td{padding:4px 2px;text-align:center;border-radius:4px;font-size:11.5px;white-space:nowrap;letter-spacing:-.01em}\ntable.lv td.rl{text-align:right;padding-right:6px;color:var(--mute);font-size:11px;font-weight:500;width:58px;background:transparent}\ntable.lv td.ratio{color:var(--gold);font-weight:700;font-size:10.5px;background:transparent}\ntable.lv td.ratio.rr{background:var(--dn);color:#fff}\ntable.lv td.g{background:var(--grey);color:var(--greyink)}\ntable.lv td.up{background:var(--up);color:#fff;font-weight:700}\ntable.lv td.dn{background:var(--dn);color:#fff;font-weight:700}\ntable.lv td.an{background:var(--anchor);color:#fff;font-weight:700}\ntable.lv td.bd{background:var(--bdp);color:#fff;font-weight:700}\ntable.lv td.wd{background:var(--wdp);color:#fff;font-weight:700}\ntable.lv td.hl{background:var(--hl)!important;color:#1a1d26!important;box-shadow:inset 0 0 0 2px #101828}\ntable.lv td.hb,table.lv td.hw{background:#fff!important;color:#101828!important;box-shadow:inset 0 0 0 2px #101828}\n.topbar{display:flex;align-items:center;justify-content:space-between;gap:12px}\n.crumb{font-size:12px;color:#98a2b3;font-weight:600}\n.topbar .sub{color:var(--ink);font-size:20px;font-weight:700;letter-spacing:-.02em}\n.brand{font-size:18px;font-weight:700;letter-spacing:-.03em;color:#101828;padding:0 8px 4px}\n.brand small{display:block;margin-top:2px;font-size:12px;font-weight:500;letter-spacing:0;color:var(--mute)}\n.conn{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:6px 10px;font-size:12px;font-weight:600;border:1px solid var(--line);background:#fff;color:#344054}\n.conn .dot{width:8px;height:8px;border-radius:50%;background:#f04438}\n.conn.on .dot{background:#12b76a}\n.hero{display:flex;flex-direction:column;gap:12px}\n.hero .top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}\n.hero .name{font-size:22px;font-weight:700;color:#101828;letter-spacing:-.02em}\n.hero .sub{font-size:13px;color:var(--mute)}\n.hero .lv{font-size:28px;font-weight:700;color:#101828}\n.hero .lc{font-size:14px;font-weight:600}\n.kv{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}\n.kv div{padding:10px 12px;background:#fff;border:1px solid var(--line);border-radius:12px;min-width:0;box-shadow:0 1px 2px rgba(16,24,40,.04)}\n.kv .k{display:block;font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:#98a2b3}\n.kv .v{font-size:16px;font-weight:700;color:#101828}\n.kv .bd .v{color:var(--bdp)} .kv .wd .v{color:var(--wdp)} .kv .fr .v,.meta b.fr{color:#067647} .kv .cr .v,.meta b.cr{color:#6941c6} .kv .crw .v,.meta b.crw{color:#101828}\n@media (max-width:1400px){.kv{grid-template-columns:repeat(3,1fr)}}\n.legend{display:flex;flex-wrap:wrap;gap:14px;padding:0 4px}\n.legend span{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:#475467}\n.legend i{width:12px;height:12px;border-radius:4px;display:inline-block}\n.tsel{display:flex;flex-wrap:wrap;gap:6px;align-items:center}\n.tsel .lbl{font-size:12px;font-weight:600;color:#667085;margin-right:2px}\n.tsel .q-btn{font-size:12px;min-height:30px;padding:0 12px;text-transform:none;font-weight:600;border-radius:999px}\n.selrow{display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:12px}\n@media (max-width:1100px){.selrow{grid-template-columns:1fr 1fr}}\n.scanwrap{background:var(--bg);padding:18px 28px 48px;color:var(--ink);min-height:calc(100vh - 48px)}\n.scanbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}\n.scanbar h2{margin:0;font-size:26px;letter-spacing:-.03em;color:#101828}\n.scanbar h2 span{color:#6941c6}\n.scanbar .sub{color:#667085;font-size:13px;margin-top:4px;max-width:820px}\n.pills{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}\n.pills.live .q-btn{opacity:.38}\n.pills.live .q-btn.scanning{opacity:1!important;box-shadow:inset 0 0 0 2px #fff,0 0 0 3px #f5c451!important}\n.scanbody.shifting{opacity:.42;transition:opacity .16s ease}\n.scanbody.rise .sgrid,.scanbody.rise .sbgrid,.scanbody.rise .empty{animation:shiftin .22s ease}\n@keyframes shiftin{from{opacity:.25}to{opacity:1}}\n.empty.needscan{border:1px dashed #f5c451;border-radius:12px;padding:28px 22px;background:rgba(245,196,81,.08)}\n.empty.needscan b{display:block;font-size:22px;letter-spacing:-.02em;color:#b54708;margin-bottom:8px}\n.empty.needscan .hint{margin-top:10px;font-size:12px;color:#98a2b3}\n.stats{display:flex;gap:10px;margin:8px 0 16px;flex-wrap:wrap}\n.stat{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:120px;box-shadow:0 1px 2px rgba(16,24,40,.04)}\n.stat b{display:block;font-size:22px;color:#101828} .stat em{font-style:normal;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:#98a2b3}\n.stat.hot{border-color:#d6bbfb} .stat.hot b{color:#6941c6}\n.stat.done{border-color:#99f6e4} .stat.done b{color:#0f766e}\n.stat.fail{border-color:#fda29b} .stat.fail b{color:#d92d20}\n.stat.ok b{color:#067647}\n.stat.bx{border-color:#b2ddff} .stat.bx b{color:#1570ef}\n.stat.sb{border-color:#f9dbaf} .stat.sb b{color:#b54708}\n.stat.onb{border-color:#abefc6} .stat.onb b{color:#067647}\n.stat.offb{border-color:#fda29b} .stat.offb b{color:#d92d20}\n.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:12px}\n.scard{background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer;box-shadow:0 1px 2px rgba(16,24,40,.04)}\n.scard:hover{border-color:#d0d5dd;box-shadow:0 8px 20px rgba(16,24,40,.06)}\n.scard.hot{border-color:#d6bbfb;background:#faf5ff}\n.scard.done{border-color:#99f6e4;background:#f0fdfa}\n.scard.fail{border-color:#fda29b;background:#fff6f5}\n.scard.bx{border-color:#b2ddff;background:#f5f9ff}\n.badge{font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;border-radius:999px;padding:4px 8px;background:#f2f4f7;color:#344054}\n.badge.hot{background:#6941c6;color:#fff}\n.badge.done{background:#0f766e;color:#fff}\n.badge.fail{background:#d92d20;color:#fff}\n.badge.bx{background:#1570ef;color:#fff}\n.sec{margin:18px 0 8px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#667085}\n.sec.hot{color:#6941c6}.sec.done{color:#0f766e}.sec.fail{color:#d92d20}.sec.bx{color:#1570ef}.sec.on{color:#067647}.sec.off{color:#d92d20}\n.stop{display:flex;align-items:center;justify-content:space-between;gap:8px}\n.stop b{font-size:16px;color:#101828}\n.sname{color:#667085;font-size:12px;margin:2px 0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}\n.snums{display:grid;grid-template-columns:1.2fr 1.2fr .9fr 1.2fr .8fr;gap:6px}\n.snums.with-sb{grid-template-columns:1.05fr 1.05fr .75fr 1fr .7fr .55fr}\n.snums div{background:#f8fafc;border:1px solid #eef2f6;border-radius:8px;padding:6px 8px;min-width:0}\n.snums span{display:block;font-size:9px;letter-spacing:.06em;text-transform:uppercase;color:#98a2b3}\n.snums b{font-size:13px;font-weight:700;color:#101828}\n.snums .fr{color:#067647}.snums .cr{color:#6941c6}.snums .crw{color:#101828}.snums .ab{color:#067647}.snums .left{color:#b54708}.snums .hit,.snums .reached{color:#0f766e}.snums .fail{color:#d92d20}.snums .sb{color:#b54708}.snums .off{color:#98a2b3}\n.sfoot{margin-top:8px;font-size:12px;color:#667085}\n.brail{position:relative;height:36px;margin:12px 0 6px;background:#eef2f6;border:1px solid #e7e9ee;border-radius:999px}\n.brail .mk{position:absolute;top:8px;bottom:8px;width:3px;border-radius:2px}\n.brail .mk.b{background:#1570ef}.brail .mk.g{background:#dc6803}.brail .mk.a{background:#36bffa}\n.brail .px{position:absolute;top:50%;width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #1570ef;box-shadow:0 0 0 4px rgba(21,112,239,.18);transform:translate(-50%,-50%)}\n.bkey{display:flex;gap:14px;flex-wrap:wrap;font-size:11px;color:#667085}\n.bkey i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:middle}\n.bkey i.b{background:#1570ef}.bkey i.g{background:#dc6803}.bkey i.a{background:#36bffa}.bkey i.p{background:#fff;border:2px solid #1570ef;border-radius:50%;width:7px;height:7px}\n.sbgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px}\n.sbcard{display:flex;flex-direction:column;gap:2px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;cursor:pointer}\n.sbcard.on{border-color:#75e0a7;background:#f6fef9}\n.sbcard .snums{grid-template-columns:1fr 1fr .9fr;margin-top:8px}\n.sbdot{display:inline-block;width:12px;height:12px;border-radius:50%;background:#d92d20;vertical-align:middle}\n.sbdot.on{background:#12b76a}\n.snums .sbdot{display:block;margin:5px auto 1px}\n.sbcard .sbdot{width:16px;height:16px}\n.empty{padding:48px 10px;text-align:center;color:#667085}\n.gate{position:fixed;inset:0;z-index:100000;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#d8d8d8;background:#000;background-image:radial-gradient(ellipse at 50% 42%,rgba(255,255,255,.07),transparent 42%),radial-gradient(ellipse at 50% 120%,rgba(0,0,0,0),#000 58%);overflow:hidden}\n.gate:before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.18;background-image:radial-gradient(rgba(255,255,255,.35) .6px,transparent .7px);background-size:3px 3px}\n.gclock{position:absolute;top:34px;display:flex;flex-direction:column;gap:2px;min-width:92px;font-family:Inter,sans-serif;color:#c8c8c8;z-index:2}\n.gclock.l{left:36px;align-items:flex-start}.gclock.c{left:50%;transform:translateX(-50%);align-items:center}.gclock.r{right:36px;align-items:flex-end}\n.gclock i{width:7px;height:7px;border:1px solid #9a9a9a;display:block;margin-bottom:6px}\n.gclock em{font-style:normal;font-size:10px;letter-spacing:.22em}\n.gclock strong{font-weight:500;font-size:13px;letter-spacing:.28em}\n.gclock span{font-size:10px;letter-spacing:.16em;color:#8d8d8d}.gclock.credit{min-width:0}.gclock.credit em{letter-spacing:.34em}.gclock.credit strong{font-size:11px;letter-spacing:.16em;white-space:nowrap}\n.stage{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center}\n.plate{position:relative;width:min(760px,92vw);padding:34px 36px 22px;text-align:center;border:1px solid #9a9a9a;background:linear-gradient(180deg,#5a5a5a 0%,#2a2a2a 18%,#141414 46%,#3a3a3a 78%,#1a1a1a 100%);box-shadow:0 0 0 6px #050505,0 0 0 7px #2a2a2a,inset 0 1px 0 rgba(255,255,255,.55),inset 0 -18px 30px rgba(0,0,0,.45),0 30px 80px rgba(0,0,0,.65);overflow:hidden}\n.plate:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.16) 46%,transparent 58%);mix-blend-mode:screen}\n.corners{position:absolute;inset:10px;pointer-events:none}\n.corners span{position:absolute;width:14px;height:14px;border:1px solid rgba(255,255,255,.55)}\n.corners span:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}\n.corners span:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}\n.corners span:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}\n.corners span:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}\n.eyebrow{position:relative;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.46em;color:#e4e4e4}\n.plate h1{position:relative;margin:10px 0 0;display:flex;justify-content:center;gap:.08em;font-family:\'Bebas Neue\',Inter,sans-serif;font-size:clamp(64px,11vw,118px);font-weight:400;line-height:.82;letter-spacing:.02em;background:linear-gradient(180deg,#fff 0%,#d9d9d9 28%,#6e6e6e 52%,#f5f5f5 74%,#8a8a8a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 0 #111) drop-shadow(0 14px 10px rgba(0,0,0,.45))}\n.plate .rule{position:relative;height:1px;margin:16px 8px 12px;background:linear-gradient(90deg,transparent,#f2f2f2 20%,#f2f2f2 80%,transparent);box-shadow:0 1px 0 #000}\n.plate .meta{position:relative;display:flex;justify-content:center;gap:22px;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.34em;color:#ececec}\n.gprompt{position:relative;z-index:1;margin:34px 0 8px;font-family:\'Cinzel\',serif;font-size:18px;letter-spacing:.62em;color:#8f8f8f}\n.gate .q-field{position:relative;z-index:1;width:min(240px,64vw);margin-top:6px}\n.gate .q-field__control,.gate .q-field__control:before,.gate .q-field__control:after{background:transparent!important;border:0!important;box-shadow:none!important}\n.gate .q-field__bottom,.gate .q-field__label,.gate .q-field__append{display:none}\n.gate input{text-align:center;letter-spacing:.55em;font-size:18px;color:#f3f3f3!important;caret-color:#fff;border-bottom:1px solid #5c5c5c!important;padding-bottom:6px}\n.gate input:focus{border-bottom-color:#d0d0d0!important}\n.gdeny{position:relative;z-index:1;min-height:16px;margin-top:14px;font-family:\'Cinzel\',serif;font-size:11px;letter-spacing:.42em;color:#bdbdbd}\n.gfoot{position:absolute;left:0;right:0;bottom:28px;z-index:1;text-align:center;font-size:10px;letter-spacing:.34em;color:#6a6a6a}\n.chartcard{padding:10px 0 0}\n.charthead,.chartlegend{padding-left:16px;padding-right:16px}\n.charthead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:2px}\n.chartnote{font-size:12px;color:#667085;margin-top:2px}\n.chartlegend{display:flex;flex-wrap:wrap;gap:8px 14px;margin:8px 0 2px}\n.chartlegend span{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#667085}\n.chartlegend i{width:16px;border-top-width:2px;display:inline-block}\n.chartlegend b{color:#101828;font-weight:600}\n.chartlegend em{font-style:normal;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:#b54708}\n.pricechart{height:min(62vh,720px);min-height:480px;width:100%}\n.grid2>.bleed{padding:14px 16px}\n.legend.foot{padding:2px 16px 0}\n.maincol.multi{gap:6px;padding-top:6px;padding-bottom:6px}\n.maincol.multi>.band{padding:8px 12px}\n.maincol.multi .hero{gap:6px}\n.maincol.multi .hero .name{font-size:16px;line-height:1.1}\n.maincol.multi .hero .lv{font-size:20px;line-height:1.05}\n.maincol.multi .hero .top{align-items:center}\n.maincol.multi .tsel .q-btn{min-height:26px;padding:0 8px;font-size:11px}\n.maincol.multi .kv{grid-template-columns:repeat(6,1fr);gap:4px}\n.maincol.multi .kv div{padding:4px 8px}\n.maincol.multi .kv .k{font-size:10px;line-height:1.1}\n.maincol.multi .kv .v{font-size:13px;line-height:1.1}\n.tcard{padding:9px 12px 10px;border-radius:12px;min-width:0}\n.tcard h3{font-size:13.5px;line-height:1.2}\n.tcard .cardhead{flex-direction:column;align-items:stretch;gap:6px;margin:0 0 6px}\n.tcard .cardhead>*:last-child{flex:none;width:100%;min-width:0}\n.tcard .meta{display:flex;flex-wrap:wrap;align-items:flex-end;gap:4px 8px;width:100%;font-size:11px;white-space:normal;overflow:visible;text-overflow:clip}\n.tcard .meta>span{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1 1 0}\n.tcard .meta>span.wide{flex:1 0 100%}\n.tcard .meta i{font-style:normal;font-size:9px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);line-height:1.1}\n.tcard .meta b{font-size:11px;font-weight:600;line-height:1.2;white-space:nowrap}\n.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%;max-width:100%;min-width:0;padding:0 12px 12px;box-sizing:border-box}\n@media (max-width:1100px){.grid2{grid-template-columns:1fr}}\n.mag{cursor:zoom-in}\n.mag.hot{outline:2px solid #6941c6;outline-offset:1px;border-radius:4px}\n.loupe{position:fixed;z-index:80;display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:88px;padding:8px 14px 10px;border-radius:12px;background:#101828;color:#fff;box-shadow:0 14px 36px rgba(16,24,40,.28);pointer-events:none;opacity:0;visibility:hidden;transform:translateY(6px)}\n.loupe.show{opacity:1;visibility:visible;transform:none;transition:opacity .12s ease,transform .12s ease}\n.loupe em{font-style:normal;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#d0d5dd}\n.loupe strong{font-family:\'JetBrains Mono\',Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:-.03em;line-height:1.05;font-variant-numeric:tabular-nums}\n.loupe small{display:block;max-width:280px;margin-top:4px;font-size:12px;font-weight:500;line-height:1.35;letter-spacing:0;color:#d0d5dd;white-space:normal}\n.loupe small:empty{display:none}\n.chartempty{height:168px;display:flex;align-items:center;justify-content:center;color:#667085;font-size:13px}\n'
 DARK_CSS = 'body.body--dark{--bg:#0b1220;--panel:#111a2e;--panel2:#16213a;--line:#223052;--ink:#e6ebf5;--mute:#8b96b3;--gold:#c9a227;--up:#2e8b3d;--dn:#d0342c;--grey:#2a3553;--greyink:#c7cfe2;--anchor:#5b4bd6;--bdp:#1e88e5;--wdp:#fb8c00;--hl:#c9a227;--hl2:#ffffff;--blue:#1e88e5;background:#0b1220!important;color:#e6ebf5}\nbody.body--dark .q-page,body.body--dark .nicegui-content{background:#0b1220!important}\nbody.body--dark .menubar{background:rgba(14,23,40,.92);border-bottom-color:#1c2944}\nbody.body--dark .menubar .brand:before{background:#c084fc;box-shadow:0 0 0 3px rgba(192,132,252,.16)}\nbody.body--dark .menubar .brand small,body.body--dark .menusub{color:#8b96b3}\nbody.body--dark .tablebar .lbl{color:#8b96b3}\nbody.body--dark .loupe{background:#f8fafc;color:#101828;box-shadow:0 14px 36px rgba(0,0,0,.5)}\nbody.body--dark .loupe em{color:#667085}\nbody.body--dark .loupe small{color:#667085}\nbody.body--dark .mag.hot{outline-color:#c084fc}\nbody.body--dark .menubar .brand small:before{color:#344054}\nbody.body--dark .menunav{background:#0b1220;border-color:#223052}\nbody.body--dark .crumb{color:#8b96b3}\nbody.body--dark .navitem{color:#c7cfe2;background:transparent}\nbody.body--dark .navitem.on{color:#fff;background:#1a2744;box-shadow:none}\nbody.body--dark .menunav .navbtn{color:#c7cfe2!important}\nbody.body--dark .menunav .navbtn:hover{background:#162033}\nbody.body--dark .menunav .navbtn.scan{color:#d6bbfb!important;background:rgba(192,132,252,.18)}\nbody.body--dark .menunav .navbtn.bdp{color:#7dd3fc!important;background:rgba(79,195,247,.18)}\nbody.body--dark .menunav .navbtn.sb{color:#f5c451!important;background:rgba(201,162,39,.2)}\nbody.body--dark .menunav .navbtn.scan:hover{background:rgba(192,132,252,.3)}\nbody.body--dark .menunav .navbtn.bdp:hover{background:rgba(79,195,247,.3)}\nbody.body--dark .menunav .navbtn.sb:hover{background:rgba(201,162,39,.32)}\nbody.body--dark .menuend:before{background:#223052}\nbody.body--dark .menuend .q-btn.flat,body.body--dark .tsel .q-btn--flat,body.body--dark .themebtn{color:#e6ebf5!important}\nbody.body--dark .menuend .q-field__control{background:#0b1220}\nbody.body--dark .brand,body.body--dark .hero .name,body.body--dark .hero .lv,body.body--dark .topbar .sub,body.body--dark .kv .v,body.body--dark .kv .crw .v,body.body--dark .meta b.crw{color:#e6ebf5}\nbody.body--dark .conn{background:#16213a;color:#e6ebf5}\nbody.body--dark .kv div{background:#16213a;box-shadow:0 1px 2px rgba(0,0,0,.35)}\nbody.body--dark .kv .k,body.body--dark .legend span,body.body--dark .tsel .lbl,body.body--dark .chartnote,body.body--dark .chartlegend span,body.body--dark .chartempty{color:#8b96b3}\nbody.body--dark .chartlegend b{color:#e6ebf5}\nbody.body--dark .chartlegend em{color:#c9a227}\nbody.body--dark .kv .fr .v,body.body--dark .meta b.fr{color:#4ade80}\nbody.body--dark .kv .cr .v,body.body--dark .meta b.cr{color:#c084fc}\nbody.body--dark .card,body.body--dark .stat,body.body--dark .scard,body.body--dark .sbcard{box-shadow:0 1px 2px rgba(0,0,0,.35)}\nbody.body--dark table.lv td.hl{color:#111!important;box-shadow:inset 0 0 0 2px #fff}\nbody.body--dark table.lv td.hb,body.body--dark table.lv td.hw{background:#fff!important;color:#111!important;box-shadow:inset 0 0 0 2px #e6ebf5}\nbody.body--dark .scanwrap{background:#0b1220;color:#e6ebf5}\nbody.body--dark .scanbar h2,body.body--dark .stat b,body.body--dark .stop b,body.body--dark .snums b,body.body--dark .snums .crw{color:#e6ebf5}\nbody.body--dark .scanbar h2 span,body.body--dark .stat.hot b,body.body--dark .sec.hot,body.body--dark .snums .cr{color:#c084fc}\nbody.body--dark .scanbar .sub,body.body--dark .stat em,body.body--dark .sname,body.body--dark .snums span,body.body--dark .sfoot,body.body--dark .empty,body.body--dark .sec,body.body--dark .bkey{color:#8b96b3}\nbody.body--dark .stat,body.body--dark .scard,body.body--dark .sbcard{background:#111a2e}\nbody.body--dark .snums div{background:#0d1526;border-color:#223052}\nbody.body--dark .badge{background:#16213a;color:#c7cfe2}\nbody.body--dark .scard:hover{border-color:#344054}\nbody.body--dark .scard.hot{background:#1a1430;border-color:#c084fc}\nbody.body--dark .scard.done{background:#0c2422;border-color:#2dd4bf}\nbody.body--dark .scard.fail{background:#2a1214;border-color:#ff4d43}\nbody.body--dark .scard.bx{background:#10243d;border-color:#1e88e5}\nbody.body--dark .sbcard.on{background:#0c2420;border-color:#3ddc84}\nbody.body--dark .stat.hot{border-color:#c084fc}\nbody.body--dark .stat.done{border-color:#2dd4bf}\nbody.body--dark .stat.done b,body.body--dark .snums .hit,body.body--dark .snums .reached,body.body--dark .sec.done{color:#2dd4bf}\nbody.body--dark .stat.fail{border-color:#ff4d43}\nbody.body--dark .stat.fail b,body.body--dark .snums .fail,body.body--dark .sec.fail,body.body--dark .sec.off{color:#ff4d43}\nbody.body--dark .stat.ok b,body.body--dark .snums .fr,body.body--dark .snums .ab,body.body--dark .sec.on{color:#4ade80}\nbody.body--dark .stat.bx{border-color:#1e88e5}\nbody.body--dark .stat.bx b,body.body--dark .sec.bx{color:#4fc3f7}\nbody.body--dark .snums .left,body.body--dark .snums .sb,body.body--dark .stat.sb b{color:#c9a227}\nbody.body--dark .stat.sb{border-color:#c9a227}\nbody.body--dark .stat.onb{border-color:#3ddc84}\nbody.body--dark .stat.onb b{color:#3ddc84}\nbody.body--dark .stat.offb{border-color:#ff4d43}\nbody.body--dark .stat.offb b{color:#ff4d43}\nbody.body--dark .brail{background:#16213a;border-color:#223052}\nbody.body--dark .badge.hot{background:#c084fc;color:#1a1030}\nbody.body--dark .badge.done{background:#2dd4bf;color:#04221f}\nbody.body--dark .badge.fail{background:#ff4d43;color:#2a0c0c}\nbody.body--dark .badge.bx{background:#1e88e5;color:#041018}\nbody.body--dark .sumrow>div{background:#16213a;border-color:#223052}\nbody.body--dark .sumrow span{color:#8b96b3}\nbody.body--dark .sumrow b{color:#e6ebf5}\nbody.body--dark .sumrow b.fr{color:#4ade80}\nbody.body--dark .sumrow b.cr{color:#c084fc}\nbody.body--dark .sumrow b.crw{color:#e6ebf5}\n'
 def fmt(x):
     return '—' if x is None else f'{x:,.2f}'
@@ -1073,16 +1074,11 @@ def cb_618(L: TFLevels | None) -> float | None:
     if L is None or len(L.up) < 4:
         return None
     return L.up[3][0]
-def bdp_scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str) -> dict | None:
-    """Listed when the period high has traded above the first CB above BDP and the live price is above the 0.618 CB."""
+def _prepare_stock(sym: str, df: pd.DataFrame):
+    """One stock, with every timeframe's levels computed together."""
     sd = sheet_date_for(dt.date.today())
     last = df.index[-1]
     if last.date() > sd:
-        return None
-    if tf == 'daily':
-        if last.date() != sd:
-            return None
-    elif period_key(pd.Timestamp(last), tf) != period_key(pd.Timestamp(sd), tf):
         return None
     s = DataSource(None)
     s.ins = Instrument('STOCKS', sym, '', 'NSE_EQ', 'EQUITY', sym, TICK_DEFAULT, yahoo=sym + '.NS')
@@ -1092,7 +1088,23 @@ def bdp_scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str) -> dict | Non
         s.today_open = float(df['Open'].iloc[-1])
         s.today_low = float(df['Low'].iloc[-1])
         s.today_high = float(df['High'].iloc[-1])
-    L = s.levels(sd).get(tf)
+    s.low_915 = df.attrs.get('low_915')
+    s.close_930 = df.attrs.get('close_930')
+    return (s, s.levels(sd), last, sd)
+def _tf_open(last, sd, tf: str) -> bool:
+    if tf == 'daily':
+        return last.date() == sd
+    return period_key(pd.Timestamp(last), tf) == period_key(pd.Timestamp(sd), tf)
+def bdp_scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str, prepared=None) -> dict | None:
+    """Listed when the period high has traded above the first CB above BDP and the live price is above the 0.618 CB."""
+    if prepared is None:
+        prepared = _prepare_stock(sym, df)
+    if prepared is None:
+        return None
+    s, levels, last, sd = prepared
+    if not _tf_open(last, sd, tf):
+        return None
+    L = levels.get(tf)
     above = cb_above_bdp(L)
     gate = cb_618(L)
     high = s.period_high(tf) if L is not None else None
@@ -1137,7 +1149,7 @@ def bdp_scanner_html(rows: list[dict], tf_name: str, scanned: int) -> str:
     if not rows:
         return head + '<div class="empty">No stock has crossed the CB above its BDP with the live price still above the 0.618 CB.</div>'
     return head + f'<div class="sec bx">Crossed · price above the 0.618 CB · {len(rows)}</div><div class="sgrid">' + ''.join(card(r) for r in rows) + '</div>'
-def scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str) -> dict | None:
+def scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str, prepared=None) -> dict | None:
     """One NIFTY 500 stock against one timeframe.
     Shown when the live price is above FR, or when purple or sea-green has already triggered this period.
     Sea green (`reached`) sticks for the whole period once price trades at or above CR.
@@ -1146,28 +1158,16 @@ def scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str) -> dict | None:
     Sea green replaces purple once CR itself has been reached.
     CR failed sticks once the higher CB has already been reached and a later bar trades below the Support in that red-ratio column.
     Sea green stays sea green. Failed cards are listed under it."""
-    sd = sheet_date_for(dt.date.today())
-    last = df.index[-1]
-    if last.date() > sd:
+    if prepared is None:
+        prepared = _prepare_stock(sym, df)
+    if prepared is None:
         return None
     # Daily needs today's bar. A higher timeframe keeps the stock when the last bar
     # is already inside this week / month / quarter, even if today's quote has not landed.
-    if tf == 'daily':
-        if last.date() != sd:
-            return None
-    elif period_key(pd.Timestamp(last), tf) != period_key(pd.Timestamp(sd), tf):
+    s, levels, last, sd = prepared
+    if not _tf_open(last, sd, tf):
         return None
-    s = DataSource(None)
-    s.ins = Instrument('STOCKS', sym, '', 'NSE_EQ', 'EQUITY', sym, TICK_DEFAULT, yahoo=sym + '.NS')
-    s.df = df
-    s.ltp = float(df['Close'].iloc[-1])
-    if last.date() == sd:
-        s.today_open = float(df['Open'].iloc[-1])
-        s.today_low = float(df['Low'].iloc[-1])
-        s.today_high = float(df['High'].iloc[-1])
-    s.low_915 = df.attrs.get('low_915')
-    s.close_930 = df.attrs.get('close_930')
-    L = s.levels(sd).get(tf)
+    L = levels.get(tf)
     fr = s.full_range(L)
     reached = s.cr_reached(L)
     failed = s.cr_failed(L) and not reached
@@ -1256,28 +1256,16 @@ def scanner_html(rows: list[dict], tf_name: str, scanned: int) -> str:
     if failed:
         body += f'<div class="sec fail">CR failed · {len(failed)}</div><div class="sgrid">' + ''.join(card(r) for r in failed) + '</div>'
     return head + body
-def sb_scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str) -> dict | None:
+def sb_scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str, prepared=None) -> dict | None:
     """One SB stock. Returned only when BDP is between Down 1 and 3 and WDP is outside Down 4 and 5. `on` means activated."""
-    sd = sheet_date_for(dt.date.today())
-    last = df.index[-1]
-    if last.date() > sd:
+    if prepared is None:
+        prepared = _prepare_stock(sym, df)
+    if prepared is None:
         return None
-    if tf == 'daily':
-        if last.date() != sd:
-            return None
-    elif period_key(pd.Timestamp(last), tf) != period_key(pd.Timestamp(sd), tf):
+    s, levels, last, sd = prepared
+    if not _tf_open(last, sd, tf):
         return None
-    s = DataSource(None)
-    s.ins = Instrument('STOCKS', sym, '', 'NSE_EQ', 'EQUITY', sym, TICK_DEFAULT, yahoo=sym + '.NS')
-    s.df = df
-    s.ltp = float(df['Close'].iloc[-1])
-    if last.date() == sd:
-        s.today_open = float(df['Open'].iloc[-1])
-        s.today_low = float(df['Low'].iloc[-1])
-        s.today_high = float(df['High'].iloc[-1])
-    s.low_915 = df.attrs.get('low_915')
-    s.close_930 = df.attrs.get('close_930')
-    L = s.levels(sd).get(tf)
+    L = levels.get(tf)
     if L is None:
         return None
     is_sb, green, detail = s.sb_signal(L)
@@ -1296,6 +1284,46 @@ def collect_sb(frames: dict, names: dict, tf: str) -> list[dict]:
             rows.append(hit)
     rows.sort(key=lambda r: (0 if r['on'] else 1, r.get('to_tgt') is None, -(r.get('to_tgt') or 0), r['symbol']))
     return rows
+def _sort_scan(rows: list[dict]) -> list[dict]:
+    def _group(r):
+        if r.get('failed'):
+            return 3
+        if r.get('reached'):
+            return 2
+        if r['purple']:
+            return 0
+        return 1
+    rows.sort(key=lambda r: (_group(r), r.get('to_cr') is None, -(r.get('to_cr') or 0)))
+    return rows
+def _sort_bdp(rows: list[dict]) -> list[dict]:
+    rows.sort(key=lambda r: -r['over'])
+    return rows
+def _sort_sb(rows: list[dict]) -> list[dict]:
+    rows.sort(key=lambda r: (0 if r['on'] else 1, r.get('to_tgt') is None, -(r.get('to_tgt') or 0), r['symbol']))
+    return rows
+def shelf_frames(frames: dict, names: dict) -> dict:
+    """Every scanner, every timeframe, from one pass over the scan already in memory."""
+    scan = {tf: [] for tf, _ in TFS}
+    bdp = {tf: [] for tf, _ in TFS}
+    sb = {tf: [] for tf, _ in SB_TFS}
+    sb_tfs = {tf for tf, _ in SB_TFS}
+    for sym, df in frames.items():
+        prepared = _prepare_stock(sym, df)
+        if prepared is None:
+            continue
+        name = names.get(sym, sym)
+        for tf, _ in TFS:
+            hit = scan_frame(sym, name, df, tf, prepared)
+            if hit:
+                scan[tf].append(hit)
+            bhit = bdp_scan_frame(sym, name, df, tf, prepared)
+            if bhit:
+                bdp[tf].append(bhit)
+            if tf in sb_tfs:
+                shit = sb_scan_frame(sym, name, df, tf, prepared)
+                if shit:
+                    sb[tf].append(shit)
+    return {'scan': {tf: _sort_scan(rows) for tf, rows in scan.items()}, 'bdp': {tf: _sort_bdp(rows) for tf, rows in bdp.items()}, 'sb': {tf: _sort_sb(rows) for tf, rows in sb.items()}}
 def sb_scanner_html(rows: list[dict], tf_name: str, scanned: int) -> str:
     import html as _html
     on = [r for r in rows if r['on']]
@@ -1331,7 +1359,14 @@ def sb_scanner_html(rows: list[dict], tf_name: str, scanned: int) -> str:
     return head + body
 # One morning Scan now lives with the process, so a quiet stretch or a reconnect
 # can rebuild the page without downloading the NIFTY 500 again.
-DESK_SCAN = {'frames': {}, 'names': {}, 'tf': 'daily', 'sb_tf': 'daily', 'bdp_tf': 'daily', 'view': None}
+DESK_SCAN = {'frames': {}, 'names': {}, 'tf': 'daily', 'sb_tf': 'daily', 'bdp_tf': 'daily', 'view': None, 'expected': 0, 'shelf': {'scan': {}, 'bdp': {}, 'sb': {}}, 'partial': {'scan': {}, 'bdp': {}, 'sb': {}}}
+_SCAN_TASKS = set()
+def _release_scan_task(task):
+    _SCAN_TASKS.discard(task)
+    try:
+        task.exception()
+    except Exception:
+        return
 def main_ui():
     # ***<module>.main_ui: Failure: Different bytecode
     from nicegui import ui, run
@@ -1678,14 +1713,134 @@ else bootLoupe();
         ui.query('body').style('background:#0b1220' if state['theme'] == 'dark' else 'background:#f4f6f8')
         load_master()
         opts = {g: [i.label for i in state['groups'].get(g, [])] for g in ['INDEX', 'STOCKS', 'FUTURES', 'COMMODITY']}
-        scan = {'frames': DESK_SCAN['frames'], 'names': DESK_SCAN['names'], 'tf': DESK_SCAN.get('tf') or 'daily', 'busy': False, 'quoting': False, 'open': False}
+        DESK_SCAN.setdefault('shelf', {'scan': {}, 'bdp': {}, 'sb': {}})
+        DESK_SCAN.setdefault('partial', {'scan': {}, 'bdp': {}, 'sb': {}})
+        DESK_SCAN.setdefault('expected', 0)
+        scan = {'frames': DESK_SCAN['frames'], 'names': DESK_SCAN['names'], 'tf': DESK_SCAN.get('tf') or 'daily', 'busy': False, 'quoting': False, 'open': False, 'stop': False, 'runner': None, 'progress': '', 'shelf': DESK_SCAN['shelf'], 'partial': DESK_SCAN['partial'], 'expected': DESK_SCAN.get('expected', 0)}
         sbscan = {'tf': DESK_SCAN.get('sb_tf') or 'daily', 'busy': False, 'open': False}
         bdpscan = {'tf': DESK_SCAN.get('bdp_tf') or 'daily', 'busy': False, 'open': False}
+        def shelf_label(which):
+            if which == 'sb':
+                return dict(SB_TFS).get(sbscan['tf'], 'Daily')
+            if which == 'bdp':
+                return dict(TFS).get(bdpscan['tf'], 'Daily')
+            return dict(TFS).get(scan['tf'], 'Daily')
+        def current_tf(which):
+            if which == 'sb':
+                return sbscan['tf']
+            if which == 'bdp':
+                return bdpscan['tf']
+            return scan['tf']
+        def has_scan(which):
+            return current_tf(which) in ((scan.get('shelf') or {}).get(which) or {})
+        def need_scan_html(which):
+            label = shelf_label(which)
+            return (f'<div class="empty needscan"><b>{label}</b>'
+                    f'<div>Press Scan now for {label}.</div>'
+                    f'<div class="hint">Each timeline needs its own scan. The list for the previous timeline is cleared so this is not mixed with old results.</div></div>')
+        def coverage():
+            have = len(scan['frames'])
+            need = int(scan.get('expected') or 0) or have
+            return have, need
+        def status_line(which, extra=''):
+            label = shelf_label(which)
+            tf = current_tf(which)
+            if not has_scan(which):
+                text = f'{label} · Press Scan now for {label}'
+            elif ((scan.get('partial') or {}).get(which) or {}).get(tf):
+                have, need = coverage()
+                text = f'{label} · Incomplete · {have} of {need or "?"} · Press Scan now again for the full list'
+            else:
+                have, _ = coverage()
+                text = f'{label} · {have} stocks'
+            if extra:
+                text = f'{text} · {extra}'
+            return text
+        def mark_go(which, need=False):
+            key = {'scan': 'scan_go', 'bdp': 'bdp_go', 'sb': 'sb_go'}[which]
+            color = {'scan': 'purple', 'bdp': 'blue', 'sb': 'red'}[which]
+            btn = widgets.get(key)
+            if btn is None:
+                return
+            if need:
+                btn.props(f'unelevated no-caps color=orange text-color=white')
+                btn.set_text(f'Scan {shelf_label(which)}')
+            else:
+                btn.props(f'unelevated no-caps color={color}')
+                btn.set_text('Scan now')
+        def blank_scanner(which):
+            body = widgets.get({'scan': 'scan_body', 'bdp': 'bdp_body', 'sb': 'sb_body'}[which])
+            status = widgets.get({'scan': 'scan_status', 'bdp': 'bdp_status', 'sb': 'sb_status'}[which])
+            if body is not None:
+                body.classes(remove='shifting')
+                body.classes(add='rise')
+                body.set_content(need_scan_html(which))
+            if status is not None:
+                status.set_text(status_line(which))
+            mark_go(which, True)
+        def paint_shelf(which, rise=False):
+            tf = current_tf(which)
+            book = (scan.get('shelf') or {}).get(which) or {}
+            if tf not in book:
+                return False
+            rows = book[tf]
+            if which == 'bdp':
+                html = bdp_scanner_html(rows, dict(TFS)[tf], len(scan['frames']))
+                body = widgets.get('bdp_body')
+            elif which == 'sb':
+                html = sb_scanner_html(rows, dict(SB_TFS).get(tf, tf), len(scan['frames']))
+                body = widgets.get('sb_body')
+            else:
+                html = scanner_html(rows, dict(TFS)[tf], len(scan['frames']))
+                body = widgets.get('scan_body')
+            if body is None:
+                return False
+            body.classes(remove='shifting')
+            if rise:
+                body.classes(add='rise')
+            else:
+                body.classes(remove='rise')
+            body.set_content(html)
+            mark_go(which, False)
+            return True
+        def show_filter(which):
+            if has_scan(which):
+                paint_shelf(which, True)
+                status = widgets.get({'scan': 'scan_status', 'bdp': 'bdp_status', 'sb': 'sb_status'}[which])
+                if status is not None:
+                    status.set_text(status_line(which))
+                return
+            blank_scanner(which)
+        async def store_rows(which, rows, partial=False):
+            tf = current_tf(which)
+            scan['shelf'].setdefault(which, {})[tf] = rows
+            scan['partial'].setdefault(which, {})[tf] = bool(partial)
+            DESK_SCAN['shelf'] = scan['shelf']
+            DESK_SCAN['partial'] = scan['partial']
+        async def recompute():
+            rows = await run.io_bound(collect_hits, scan['frames'], scan['names'], scan['tf'])
+            await store_rows('scan', rows, False)
+            paint_shelf('scan', False)
+            widgets['scan_status'].set_text(status_line('scan'))
+            paint_tf()
+        async def recompute_sb():
+            rows = await run.io_bound(collect_sb, scan['frames'], scan['names'], sbscan['tf'])
+            await store_rows('sb', rows, False)
+            paint_shelf('sb', False)
+            widgets['sb_status'].set_text(status_line('sb'))
+            paint_sb_tf()
+        async def recompute_bdp():
+            rows = await run.io_bound(collect_bdp, scan['frames'], scan['names'], bdpscan['tf'])
+            await store_rows('bdp', rows, False)
+            paint_shelf('bdp', False)
+            widgets['bdp_status'].set_text(status_line('bdp'))
+            paint_bdp_tf()
         def refresh_scanner_live():
-            """Same moment the main price refreshes: pull fresh NIFTY 500 prices and redraw whichever scanner is open."""
+            """Same moment the main price refreshes: pull fresh prices and redraw the open timeline if it was scanned."""
             if scan['busy'] or sbscan['busy'] or bdpscan['busy'] or scan['quoting'] or not scan['frames']:
                 return
-            if not scan['open'] and not sbscan['open'] and not bdpscan['open']:
+            open_which = 'scan' if scan['open'] else 'sb' if sbscan['open'] else 'bdp' if bdpscan['open'] else None
+            if open_which is None or not has_scan(open_which):
                 return
             scan['quoting'] = True
             async def go():
@@ -1693,28 +1848,27 @@ else bootLoupe();
                     quotes = await run.io_bound(fetch_live_quotes, list(scan['frames']))
                     if quotes:
                         await run.io_bound(apply_live_quotes, scan['frames'], quotes)
-                    stamp = f"Live · updated {dt.datetime.now():%H:%M:%S} with the main screen"
-                    if scan['open'] and not scan['busy'] and 'scan_body' in widgets:
+                    if open_which == 'scan':
                         rows = await run.io_bound(collect_hits, scan['frames'], scan['names'], scan['tf'])
-                        widgets['scan_body'].set_content(scanner_html(rows, dict(TFS)[scan['tf']], len(scan['frames'])))
-                        widgets['scan_status'].set_text(stamp)
-                    if sbscan['open'] and not sbscan['busy'] and 'sb_body' in widgets:
+                        await store_rows('scan', rows, ((scan.get('partial') or {}).get('scan') or {}).get(scan['tf'], False))
+                    elif open_which == 'sb':
                         rows = await run.io_bound(collect_sb, scan['frames'], scan['names'], sbscan['tf'])
-                        widgets['sb_body'].set_content(sb_scanner_html(rows, dict(TFS)[sbscan['tf']], len(scan['frames'])))
-                        widgets['sb_status'].set_text(stamp)
-                    if bdpscan['open'] and not bdpscan['busy'] and 'bdp_body' in widgets:
+                        await store_rows('sb', rows, ((scan.get('partial') or {}).get('sb') or {}).get(sbscan['tf'], False))
+                    else:
                         rows = await run.io_bound(collect_bdp, scan['frames'], scan['names'], bdpscan['tf'])
-                        widgets['bdp_body'].set_content(bdp_scanner_html(rows, dict(TFS)[bdpscan['tf']], len(scan['frames'])))
-                        widgets['bdp_status'].set_text(stamp)
+                        await store_rows('bdp', rows, ((scan.get('partial') or {}).get('bdp') or {}).get(bdpscan['tf'], False))
+                    stamp = f"Live · updated {dt.datetime.now():%H:%M:%S} with the main screen"
+                    if paint_shelf(open_which, False):
+                        widgets[{'scan': 'scan_status', 'sb': 'sb_status', 'bdp': 'bdp_status'}[open_which]].set_text(status_line(open_which, stamp))
                 except Exception:
                     pass
                 finally:
                     scan['quoting'] = False
             ui.timer(0.01, go, once=True)
         def lock_scans(locked):
-            for key, opened in (('scan_go', scan['open']), ('sb_go', sbscan['open']), ('bdp_go', bdpscan['open'])):
+            for key in ('scan_go', 'sb_go', 'bdp_go'):
                 btn = widgets.get(key)
-                if btn is None or not opened:
+                if btn is None:
                     continue
                 if locked:
                     btn.disable()
@@ -1728,103 +1882,175 @@ else bootLoupe();
             for k, b in widgets.get('sb_tf', {}).items():
                 on = k == sbscan['tf']
                 b.props(f"dense unelevated no-caps {tone_props(on, 'red')}")
-        async def recompute():
-            rows = await run.io_bound(collect_hits, scan['frames'], scan['names'], scan['tf'])
-            widgets['scan_body'].set_content(scanner_html(rows, dict(TFS)[scan['tf']], len(scan['frames'])))
-            widgets['scan_status'].set_text('')
-            paint_tf()
-        async def recompute_sb():
-            rows = await run.io_bound(collect_sb, scan['frames'], scan['names'], sbscan['tf'])
-            widgets['sb_body'].set_content(sb_scanner_html(rows, dict(TFS)[sbscan['tf']], len(scan['frames'])))
-            widgets['sb_status'].set_text('')
-            paint_sb_tf()
-        async def fill_frames(status):
-            status.set_text('Fetching the NIFTY 500 list…')
-            names = await run.io_bound(load_nifty500)
-            scan['names'].clear()
-            scan['names'].update({s: n for s, n in names})
-            missing = [s for s, _ in names if s not in scan['frames']]
-            step = 40
-            for i in range(0, len(missing), step):
-                chunk = missing[i:i + step]
-                status.set_text(f'Downloading {min(i + step, len(missing))} of {len(missing)} stocks…')
-                scan['frames'].update(await run.io_bound(fetch_histories, chunk))
-            status.set_text('Reading live prices…')
-            quotes = await run.io_bound(fetch_live_quotes, list(scan['frames']))
-            if quotes:
-                await run.io_bound(apply_live_quotes, scan['frames'], quotes)
-        async def pick(tf):
-            scan['tf'] = tf
-            DESK_SCAN['tf'] = tf
-            paint_tf()
-            if scan['frames'] and not scan['busy'] and not sbscan['busy'] and not bdpscan['busy'] and not scan['quoting']:
-                widgets['scan_status'].set_text('Switching timeframe…')
-                await recompute()
-        async def pick_sb(tf):
-            sbscan['tf'] = tf
-            DESK_SCAN['sb_tf'] = tf
-            paint_sb_tf()
-            if scan['frames'] and not scan['busy'] and not sbscan['busy'] and not bdpscan['busy'] and not scan['quoting']:
-                widgets['sb_status'].set_text('Switching timeframe…')
-                await recompute_sb()
         def paint_bdp_tf():
             for k, b in widgets.get('bdp_tf', {}).items():
                 on = k == bdpscan['tf']
                 b.props(f"dense unelevated no-caps {tone_props(on, 'blue')}")
-        async def recompute_bdp():
-            rows = await run.io_bound(collect_bdp, scan['frames'], scan['names'], bdpscan['tf'])
-            widgets['bdp_body'].set_content(bdp_scanner_html(rows, dict(TFS)[bdpscan['tf']], len(scan['frames'])))
-            widgets['bdp_status'].set_text('')
-            paint_bdp_tf()
+        async def pick(tf):
+            scan['tf'] = tf
+            DESK_SCAN['tf'] = tf
+            paint_tf()
+            if scan.get('runner') == 'scan' and scan['busy']:
+                mark_section('scan')
+                if not scan.get('stop'):
+                    widgets['scan_status'].set_text(f'{section_name()} · {scan.get("progress") or "scanning"}')
+                return
+            if scan['busy'] or sbscan['busy'] or bdpscan['busy']:
+                return
+            show_filter('scan')
+        async def pick_sb(tf):
+            sbscan['tf'] = tf
+            DESK_SCAN['sb_tf'] = tf
+            paint_sb_tf()
+            if scan.get('runner') == 'sb' and sbscan['busy']:
+                mark_section('sb')
+                if not scan.get('stop'):
+                    widgets['sb_status'].set_text(f'{section_name()} · {scan.get("progress") or "scanning"}')
+                return
+            if scan['busy'] or sbscan['busy'] or bdpscan['busy']:
+                return
+            show_filter('sb')
         async def pick_bdp(tf):
             bdpscan['tf'] = tf
             DESK_SCAN['bdp_tf'] = tf
             paint_bdp_tf()
-            if scan['frames'] and not scan['busy'] and not sbscan['busy'] and not bdpscan['busy'] and not scan['quoting']:
-                widgets['bdp_status'].set_text('Switching timeframe…')
-                await recompute_bdp()
+            if scan.get('runner') == 'bdp' and bdpscan['busy']:
+                mark_section('bdp')
+                if not scan.get('stop'):
+                    widgets['bdp_status'].set_text(f'{section_name()} · {scan.get("progress") or "scanning"}')
+                return
+            if scan['busy'] or sbscan['busy'] or bdpscan['busy']:
+                return
+            show_filter('bdp')
+        def section_name():
+            runner = scan.get('runner')
+            if runner == 'sb':
+                return dict(SB_TFS).get(sbscan['tf'], 'Daily')
+            if runner == 'bdp':
+                return dict(TFS).get(bdpscan['tf'], 'Daily')
+            return dict(TFS).get(scan['tf'], 'Daily')
+        def mark_section(which):
+            groups = {
+                'scan': ('scan_pills', 'scan_tf', scan['tf']),
+                'bdp': ('bdp_pills', 'bdp_tf', bdpscan['tf']),
+                'sb': ('sb_pills', 'sb_tf', sbscan['tf']),
+            }
+            for name, (pills_key, btn_key, active) in groups.items():
+                pills = widgets.get(pills_key)
+                if pills is not None:
+                    if which == name:
+                        pills.classes(add='live')
+                    else:
+                        pills.classes(remove='live')
+                for key, btn in widgets.get(btn_key, {}).items():
+                    if which == name and key == active:
+                        btn.classes(add='scanning')
+                    else:
+                        btn.classes(remove='scanning')
+        def show_stop(on):
+            for key in ('scan_stop', 'bdp_stop', 'sb_stop'):
+                btn = widgets.get(key)
+                if btn is not None:
+                    btn.set_visibility(on)
+        def request_stop():
+            if not (scan['busy'] or sbscan['busy'] or bdpscan['busy']):
+                return
+            scan['stop'] = True
+            key = {'scan': 'scan_status', 'bdp': 'bdp_status', 'sb': 'sb_status'}.get(scan.get('runner'))
+            lab = widgets.get(key) if key else None
+            if lab is not None:
+                lab.set_text(f'{section_name()} · Stopping the scan…')
+        def say(status, detail):
+            scan['progress'] = detail
+            mark_section(scan.get('runner'))
+            status.set_text(f'{section_name()} · {detail}')
+        async def step(fn, *args):
+            task = asyncio.create_task(run.io_bound(fn, *args))
+            _SCAN_TASKS.add(task)
+            task.add_done_callback(_release_scan_task)
+            while not task.done():
+                if scan.get('stop'):
+                    return None
+                await asyncio.sleep(0.25)
+            return task.result()
+        async def fill_frames(status):
+            say(status, 'Fetching the NIFTY 500 list…')
+            names = await step(load_nifty500)
+            if scan.get('stop') or names is None:
+                return False
+            scan['expected'] = len(names)
+            DESK_SCAN['expected'] = scan['expected']
+            scan['names'].clear()
+            scan['names'].update({s: n for s, n in names})
+            missing = [s for s, _ in names if s not in scan['frames']]
+            batch = 40
+            total = len(missing)
+            for i in range(0, total, batch):
+                if scan.get('stop'):
+                    return False
+                chunk = missing[i:i + batch]
+                say(status, f'Downloading {min(i + batch, total)} of {total} stocks…')
+                got = await step(fetch_histories, chunk)
+                if scan.get('stop') or got is None:
+                    return False
+                scan['frames'].update(got)
+            if scan.get('stop'):
+                return False
+            say(status, 'Reading live prices…')
+            quotes = await step(fetch_live_quotes, list(scan['frames']))
+            if scan.get('stop') or quotes is None:
+                return False
+            if quotes:
+                await step(apply_live_quotes, scan['frames'], quotes)
+                if scan.get('stop'):
+                    return False
+            return True
+        async def drive(which, status_key, compute, computing):
+            if scan['busy'] or sbscan['busy'] or bdpscan['busy']:
+                return
+            flags = {'scan': scan, 'bdp': bdpscan, 'sb': sbscan}
+            flags[which]['busy'] = True
+            scan['stop'] = False
+            scan['runner'] = which
+            scan['progress'] = ''
+            tf = current_tf(which)
+            scan['shelf'].setdefault(which, {}).pop(tf, None)
+            scan['partial'].setdefault(which, {}).pop(tf, None)
+            blank_scanner(which)
+            lock_scans(True)
+            show_stop(True)
+            mark_section(which)
+            status = widgets[status_key]
+            try:
+                finished = await fill_frames(status)
+                if finished and not scan.get('stop'):
+                    say(status, computing)
+                    await compute()
+                    scan['partial'].setdefault(which, {})[tf] = bool(scan.get('stop'))
+                    status.set_text(status_line(which))
+                elif scan['frames']:
+                    await compute()
+                    scan['partial'].setdefault(which, {})[tf] = True
+                    status.set_text(status_line(which))
+                else:
+                    blank_scanner(which)
+            except Exception as e:
+                status.set_text(f'{section_name()} · Scan failed: {e}')
+            finally:
+                flags[which]['busy'] = False
+                scan['stop'] = False
+                scan['runner'] = None
+                scan['progress'] = ''
+                lock_scans(False)
+                show_stop(False)
+                mark_section(None)
+                mark_go(which, not has_scan(which))
         async def start_scan():
-            if scan['busy'] or sbscan['busy'] or bdpscan['busy']:
-                return
-            scan['busy'] = True
-            lock_scans(True)
-            try:
-                await fill_frames(widgets['scan_status'])
-                widgets['scan_status'].set_text('Computing FR and CR…')
-                await recompute()
-            except Exception as e:
-                widgets['scan_status'].set_text(f'Scan failed: {e}')
-            finally:
-                scan['busy'] = False
-                lock_scans(False)
+            await drive('scan', 'scan_status', recompute, 'Computing FR and CR…')
         async def start_bdp():
-            if scan['busy'] or sbscan['busy'] or bdpscan['busy']:
-                return
-            bdpscan['busy'] = True
-            lock_scans(True)
-            try:
-                await fill_frames(widgets['bdp_status'])
-                widgets['bdp_status'].set_text('Checking BDP against the CB row…')
-                await recompute_bdp()
-            except Exception as e:
-                widgets['bdp_status'].set_text(f'Scan failed: {e}')
-            finally:
-                bdpscan['busy'] = False
-                lock_scans(False)
+            await drive('bdp', 'bdp_status', recompute_bdp, 'Checking BDP against the CB row…')
         async def start_sb():
-            if scan['busy'] or sbscan['busy'] or bdpscan['busy']:
-                return
-            sbscan['busy'] = True
-            lock_scans(True)
-            try:
-                await fill_frames(widgets['sb_status'])
-                widgets['sb_status'].set_text('Checking SB…')
-                await recompute_sb()
-            except Exception as e:
-                widgets['sb_status'].set_text(f'Scan failed: {e}')
-            finally:
-                sbscan['busy'] = False
-                lock_scans(False)
+            await drive('sb', 'sb_status', recompute_sb, 'Checking SB…')
         def show_view(which):
             """Overview and the three scanners are one desk. Switching only hides a panel."""
             scan['open'] = which == 'scan'
@@ -1850,14 +2076,16 @@ else bootLoupe();
             desk = widgets.get('maincol')
             if desk is not None:
                 desk.set_visibility(which is None)
-            if not which or not scan['frames']:
+            if not which:
                 return
+            show_filter(which)
             if scan['busy'] or sbscan['busy'] or bdpscan['busy'] or scan['quoting']:
                 return
-            status = widgets.get({'scan': 'scan_status', 'bdp': 'bdp_status', 'sb': 'sb_status'}[which])
-            if status is not None:
-                status.set_text('Opening the saved scan…')
-            ui.timer(0.05, refresh_scanner_live, once=True)
+            if has_scan(which):
+                status = widgets.get({'scan': 'scan_status', 'bdp': 'bdp_status', 'sb': 'sb_status'}[which])
+                if status is not None:
+                    status.set_text(status_line(which, 'Opening the saved scan…'))
+                ui.timer(0.05, refresh_scanner_live, once=True)
         def pick_stock(e):
             sym = e.args
             if isinstance(sym, (list, tuple)):
@@ -1880,8 +2108,11 @@ else bootLoupe();
                         ui.label('Purple cards first: the higher CB has been crossed this period, that CB is above the 3rd CB cell, and CR has not been reached. A cross of the 1st, 2nd, or 3rd CB cell stays white. Purple stays even if price falls back below that CB or FR. Plain cards are above FR only. Sea-green cards stay once price has traded at or above CR in this period, even if price comes back. A red CR failed card sits under those only after the higher CB has been reached and a later bar trades below the Support under the red ratio. It stays failed for the period. After Scan now, this list refreshes on the same timer as the main screen. Use the menu to move between Overview and the other scanners; the scan stays put. Click a stock to open it on the main page.').classes('sub')
                     with ui.row().classes('items-center gap-2'):
                         widgets['scan_go'] = ui.button('Scan now', on_click=start_scan).props('unelevated color=purple no-caps')
+                        widgets['scan_stop'] = ui.button('Stop scan', on_click=request_stop).props('unelevated color=red no-caps')
+                        widgets['scan_stop'].set_visibility(False)
                         ui.button('Overview', on_click=lambda: show_view(None)).props('flat color=grey no-caps')
-                with ui.element('div').classes('pills'):
+                with ui.element('div').classes('pills') as pills:
+                    widgets['scan_pills'] = pills
                     widgets['scan_tf'] = {}
                     for key, name in TFS:
                         def make(k):
@@ -1891,7 +2122,8 @@ else bootLoupe();
                         on = key == scan['tf']
                         widgets['scan_tf'][key] = ui.button(name, on_click=make(key)).props(f"dense unelevated no-caps {tone_props(on, 'purple')}")
                 widgets['scan_status'] = ui.label('').classes('sub')
-                widgets['scan_body'] = ui.html('<div class="empty">Press Scan now once. After that, prices, FR and the purple CR triggers refresh whenever the main screen does — every 5 seconds on Auto · Live 5 s. Leave this page and come back from the menu; the scan stays active.</div>')
+                widgets['scan_body'] = ui.html(need_scan_html('scan')).classes('scanbody')
+                mark_go('scan', True)
                 widgets['scan_body'].on('click', pick_stock, js_handler='(e) => { const n = e.target && e.target.closest ? e.target.closest("[data-sym]") : null; if (n) emit(n.getAttribute("data-sym")); }')
             panel.set_visibility(False)
             with ui.element('div').classes('scanwrap') as panel:
@@ -1902,8 +2134,11 @@ else bootLoupe();
                         ui.label('A stock is listed only when both are true. The period high has traded above the first CB above BDP, and the live price is above the 0.618 CB. On each card the blue mark is BDP, gold is the 0.618 CB, cyan is the CB just above BDP, and the white dot is the live price. The morning scan is shared with the other scanners. Click a stock to open it on the main page.').classes('sub')
                     with ui.row().classes('items-center gap-2'):
                         widgets['bdp_go'] = ui.button('Scan now', on_click=start_bdp).props('unelevated color=blue no-caps')
+                        widgets['bdp_stop'] = ui.button('Stop scan', on_click=request_stop).props('unelevated color=red no-caps')
+                        widgets['bdp_stop'].set_visibility(False)
                         ui.button('Overview', on_click=lambda: show_view(None)).props('flat color=grey no-caps')
-                with ui.element('div').classes('pills'):
+                with ui.element('div').classes('pills') as pills:
+                    widgets['bdp_pills'] = pills
                     widgets['bdp_tf'] = {}
                     for key, name in TFS:
                         def make(k):
@@ -1913,7 +2148,8 @@ else bootLoupe();
                         on = key == bdpscan['tf']
                         widgets['bdp_tf'][key] = ui.button(name, on_click=make(key)).props(f"dense unelevated no-caps {tone_props(on, 'blue')}")
                 widgets['bdp_status'] = ui.label('').classes('sub')
-                widgets['bdp_body'] = ui.html('<div class="empty">Press Scan now. A stock appears only after the period high trades above the first CB above BDP and the live price is still above the 0.618 CB. If Scanner Pro already ran today, this list opens from that same scan.</div>')
+                widgets['bdp_body'] = ui.html(need_scan_html('bdp')).classes('scanbody')
+                mark_go('bdp', True)
                 widgets['bdp_body'].on('click', pick_stock, js_handler='(e) => { const n = e.target && e.target.closest ? e.target.closest("[data-sym]") : null; if (n) emit(n.getAttribute("data-sym")); }')
             panel.set_visibility(False)
             with ui.element('div').classes('scanwrap') as panel:
@@ -1924,8 +2160,11 @@ else bootLoupe();
                         ui.label('Only SB stocks are listed, with a red dot. A stock is SB when BDP is between Down 1 and 3 and WDP is outside Down 4 and 5. The dot turns green when the period low and the period close are both between DS 1 and 3 and the live price is above Resis 1. Daily uses the 9:15 to 9:30 low and the 9:30 price. Weekly uses the first day low and close. Monthly uses the first week low and close, or two weeks when that opening week has fewer than two trading days. A green stock shows UP cell 2 as the target and the percent left to reach it. Otherwise Target and To target show a dash. Green stocks are listed first. The morning scan is shared with the other scanners. Click a stock to open it on the main page.').classes('sub')
                     with ui.row().classes('items-center gap-2'):
                         widgets['sb_go'] = ui.button('Scan now', on_click=start_sb).props('unelevated color=red no-caps')
+                        widgets['sb_stop'] = ui.button('Stop scan', on_click=request_stop).props('unelevated color=red no-caps')
+                        widgets['sb_stop'].set_visibility(False)
                         ui.button('Overview', on_click=lambda: show_view(None)).props('flat color=grey no-caps')
-                with ui.element('div').classes('pills'):
+                with ui.element('div').classes('pills') as pills:
+                    widgets['sb_pills'] = pills
                     widgets['sb_tf'] = {}
                     for key, name in SB_TFS:
                         def make(k):
@@ -1935,7 +2174,8 @@ else bootLoupe();
                         on = key == sbscan['tf']
                         widgets['sb_tf'][key] = ui.button(name, on_click=make(key)).props(f"dense unelevated no-caps {tone_props(on, 'red')}")
                 widgets['sb_status'] = ui.label('').classes('sub')
-                widgets['sb_body'] = ui.html('<div class="empty">Press Scan now. Only SB stocks are listed. Red is sleeping. Green means the period low and close are both between DS 1 and 3 and the price is above Resis 1, with UP cell 2 as the target. If another scanner already ran today, this list opens from that same scan.</div>')
+                widgets['sb_body'] = ui.html(need_scan_html('sb')).classes('scanbody')
+                mark_go('sb', True)
                 widgets['sb_body'].on('click', pick_stock, js_handler='(e) => { const n = e.target && e.target.closest ? e.target.closest("[data-sym]") : null; if (n) emit(n.getAttribute("data-sym")); }')
             panel.set_visibility(False)
         def paint_chart():
