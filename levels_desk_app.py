@@ -761,6 +761,8 @@ class DataSource:
         """(is_sb, activated, detail).
 
         SB: BDP between Down 1 and Down 3, and WDP outside Down 4 and Down 5.
+        Monthly also needs the first week's low and close between DS 1 and DS 3.
+        That week widens to two weeks when it has fewer than two trading days.
         Activated: that SB stock, with the window low and the window close both between
         DS 1 and DS 3, and the live price above Resis 1."""
         if L is None or L.bdp is None or L.wdp is None or len(L.dn) < 5:
@@ -774,10 +776,12 @@ class DataSource:
         resis1 = L.dn[0][2]
         bdp_ok = band(L.bdp, dn1, dn3)
         wdp_out = not band(L.wdp, dn4, dn5)
-        is_sb = bdp_ok and wdp_out
         lo_name, cl_name, lo, cl = self.sb_prints(L.key)
         low_ok = band(lo, ds1, ds3)
         close_ok = band(cl, ds1, ds3)
+        is_sb = bdp_ok and wdp_out
+        if L.key == 'monthly':
+            is_sb = is_sb and low_ok and close_ok
         crossed = self.ltp is not None and self.ltp > resis1
         green = is_sb and low_ok and close_ok and crossed
         def side(flag, yes, no):
@@ -1257,7 +1261,7 @@ def scanner_html(rows: list[dict], tf_name: str, scanned: int) -> str:
         body += f'<div class="sec fail">CR failed · {len(failed)}</div><div class="sgrid">' + ''.join(card(r) for r in failed) + '</div>'
     return head + body
 def sb_scan_frame(sym: str, name: str, df: pd.DataFrame, tf: str, prepared=None) -> dict | None:
-    """One SB stock. Returned only when BDP is between Down 1 and 3 and WDP is outside Down 4 and 5. `on` means activated."""
+    """One SB stock. Returned only when BDP is between Down 1 and 3 and WDP is outside Down 4 and 5. Monthly also needs the first week's low and close between DS 1 and DS 3, or two weeks when that week has fewer than two trading days. `on` means activated."""
     if prepared is None:
         prepared = _prepare_stock(sym, df)
     if prepared is None:
@@ -2182,7 +2186,7 @@ else bootLoupe();
                 with ui.element('div').classes('scanbar'):
                     with ui.column().classes('gap-0'):
                         ui.html('<h2>SB <span style="color:#ff4d43">Scanner</span></h2>')
-                        ui.label('Only SB stocks are listed, with a red dot. A stock is SB when BDP is between Down 1 and 3 and WDP is outside Down 4 and 5. The dot turns green when the period low and the period close are both between DS 1 and 3 and the live price is above Resis 1. Daily uses the 9:15 to 9:30 low and the 9:30 price. Weekly uses the first day low and close. Monthly uses the first week low and close, or two weeks when that opening week has fewer than two trading days. A green stock shows UP cell 2 as the target and the percent left to reach it. Otherwise Target and To target show a dash. Green stocks are listed first. The morning scan is shared with the other scanners. Click a stock to open it on the main page.').classes('sub')
+                        ui.label('Only SB stocks are listed, with a red dot. A stock is SB when BDP is between Down 1 and 3 and WDP is outside Down 4 and 5. On monthly, the first week’s low and close also have to sit between DS 1 and DS 3, or the first two weeks when that opening week has fewer than two trading days. The dot turns green when the opening low and close are both between DS 1 and 3 and the live price is above Resis 1. Daily uses the 9:15 to 9:30 low and the 9:30 price. Weekly uses the first day low and close. A green stock shows UP cell 2 as the target and the percent left to reach it. Otherwise Target and To target show a dash. Green stocks are listed first. The morning scan is shared with the other scanners. Click a stock to open it on the main page.').classes('sub')
                     with ui.row().classes('items-center gap-2'):
                         widgets['sb_go'] = ui.button('Scan now', on_click=start_sb).props('unelevated color=red no-caps')
                         widgets['sb_stop'] = ui.button('Stop scan', on_click=request_stop).props('unelevated color=red no-caps')
