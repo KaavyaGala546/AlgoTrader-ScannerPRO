@@ -1,0 +1,5 @@
+nicegui
+pandas
+requests
+yfinance
+pyotp

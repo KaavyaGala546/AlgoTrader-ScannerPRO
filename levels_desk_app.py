@@ -2431,11 +2431,18 @@ else bootLoupe();
                 except OSError:
                     pass
         return start
-    native = '--native' in sys.argv or (FROZEN and '--browser' not in sys.argv)
-    port = free_port(PORT)
-    if port != PORT:
-        print(f'Port {PORT} busy — using {port}.')
-    ui.run(title='Scan Trigger · Developer view', port=port, native=native, window_size=(1360, 900) if native else None, dark=False, reload=False, show=not native)
+    import os
+    web = bool(os.environ.get('PORT') or os.environ.get('WEB') or '--web' in sys.argv)
+    native = (not web) and ('--native' in sys.argv or (FROZEN and '--browser' not in sys.argv))
+    if web:
+        port = int(os.environ.get('PORT', PORT))
+        host = os.environ.get('HOST', '0.0.0.0')
+    else:
+        port = free_port(PORT)
+        host = '127.0.0.1'
+        if port != PORT:
+            print(f'Port {PORT} busy — using {port}.')
+    ui.run(title='Scan Trigger · Developer view', host=host, port=port, native=native, window_size=(1360, 900) if native else None, dark=False, reload=False, show=False if web else (not native))
 def check():
     print('Loading scrip master…')
     g = build_instruments(load_scrip_master())

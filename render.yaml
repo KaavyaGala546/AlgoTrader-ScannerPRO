@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: scanner-pro-developer
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /
+    envVars:
+      - key: WEB
+        value: "1"
