@@ -1764,6 +1764,308 @@ def _release_scan_task(task):
         task.exception()
     except Exception:
         return
+# ───────────────────────── Access control ─────────────────────────
+# First login of a new name needs a one-time code that only the admin (Vishal Gala) sees, in his admin panel.
+# After that the person logs in with name + password, lifelong, until the admin removes or blocks them.
+# The web app keeps the user list (AUTH_DIR, a Railway volume). The desktop app asks the web app.
+import os as _os
+import hashlib as _hashlib
+import hmac as _hmac
+import secrets as _secrets
+import threading as _threading
+from fastapi import Request as _Request  # module level so FastAPI can resolve the type hint
+AUTH_SERVER = _os.environ.get('AUTH_SERVER', 'https://scanner-pro-developer-production.up.railway.app').rstrip('/')
+ADMIN_NAME = 'Vishal Gala'
+OTP_VALID_HOURS = 24
+# Name + password login with admin approval. Off until the server has ADMIN_PASSWORD and ADMIN_TOTP_SECRET
+# (and persistent AUTH_DIR storage); until then the original passcode gate is used. Desktop: set AUTH_ENABLED=1.
+AUTH_ENABLED = _os.environ.get('AUTH_ENABLED', '') == '1' or bool(_os.environ.get('ADMIN_PASSWORD') and _os.environ.get('ADMIN_TOTP_SECRET'))
+_AUTH_LOCK = _threading.RLock()
+_AUTH_FAILS = {}  # (kind, key) -> [timestamps] for rate limiting
+def is_web_mode() -> bool:
+    return bool(_os.environ.get('PORT') or _os.environ.get('WEB') or '--web' in sys.argv)
+def _auth_dir() -> Path:
+    d = Path(_os.environ.get('AUTH_DIR') or (HERE / 'auth'))
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+def _auth_file() -> Path:
+    return _auth_dir() / 'users.json'
+def _now() -> str:
+    return dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).strftime('%Y-%m-%d %H:%M:%S')
+def _auth_load() -> dict:
+    try:
+        data = json.loads(_auth_file().read_text())
+    except Exception:
+        data = {}
+    data.setdefault('users', {})
+    data.setdefault('sessions', {})
+    data.setdefault('log', [])
+    data.setdefault('admin_sessions', {})
+    return data
+def _auth_save(data: dict):
+    data['log'] = data['log'][-500:]
+    tmp = _auth_file().with_suffix('.tmp')
+    tmp.write_text(json.dumps(data, indent=1))
+    tmp.replace(_auth_file())
+def _name_key(name: str) -> str:
+    return ' '.join((name or '').split()).casefold()
+def _clean_name(name: str) -> str:
+    return ' '.join((name or '').split())[:60]
+def _hash_pw(pw: str, salt: str | None = None) -> str:
+    salt = salt or _secrets.token_hex(16)
+    h = _hashlib.pbkdf2_hmac('sha256', pw.encode(), salt.encode(), 200_000).hex()
+    return f'{salt}${h}'
+def _check_pw(pw: str, stored: str) -> bool:
+    try:
+        salt, _h = stored.split('$', 1)
+    except ValueError:
+        return False
+    return _hmac.compare_digest(_hash_pw(pw, salt), stored)
+def _tok_hash(token: str) -> str:
+    return _hashlib.sha256((token or '').encode()).hexdigest()
+def _limited(kind: str, key: str, limit: int, window: int = 900) -> bool:
+    """True when `key` already failed `limit` times in the last `window` seconds."""
+    now = time.time()
+    hits = [t for t in _AUTH_FAILS.get((kind, key), []) if now - t < window]
+    _AUTH_FAILS[(kind, key)] = hits
+    return len(hits) >= limit
+def _fail(kind: str, key: str):
+    _AUTH_FAILS.setdefault((kind, key), []).append(time.time())
+def _log(data: dict, event: str, name: str, device: str = '', ip: str = ''):
+    data['log'].append({'at': _now(), 'event': event, 'name': name, 'device': device[:120], 'ip': ip[:60]})
+def _new_session(data: dict, key: str, device: str) -> str:
+    token = _secrets.token_urlsafe(32)
+    data['sessions'][_tok_hash(token)] = {'user': key, 'created': _now(), 'last_seen': _now(), 'device': device[:120]}
+    return token
+def _issue_otp(data: dict, u: dict, device: str, ip: str):
+    otp = f'{_secrets.randbelow(1_000_000):06d}'
+    u['otp'] = otp
+    u['otp_expires'] = time.time() + OTP_VALID_HOURS * 3600
+    u['otp_tries'] = 0
+    _log(data, 'code waiting in admin panel', u['name'], device, ip)
+def local_login(name: str, password: str, device: str = '', ip: str = '') -> dict:
+    """{'status': 'ok', 'token', 'name'} | {'status': 'otp', 'message'} | {'status': 'denied', 'message'}"""
+    name, key = _clean_name(name), _name_key(name)
+    if len(name) < 2 or len(password or '') < 4:
+        return {'status': 'denied', 'message': 'Enter your full name and a password of at least 4 characters.'}
+    if key == _name_key(ADMIN_NAME):
+        return {'status': 'denied', 'message': 'This name is reserved. The admin signs in on the admin page.'}
+    if _limited('pw', key, 8) or _limited('ip', ip or '-', 30):
+        return {'status': 'denied', 'message': 'Too many attempts. Try again in 15 minutes.'}
+    with _AUTH_LOCK:
+        data = _auth_load()
+        u = data['users'].get(key)
+        if u is None:
+            u = {'name': name, 'pw': _hash_pw(password), 'status': 'pending', 'created': _now(), 'device': device[:120], 'ip': ip[:60], 'logins': 0, 'last_login': ''}
+            data['users'][key] = u
+            _log(data, 'new request', name, device, ip)
+            _issue_otp(data, u, device, ip)
+            _auth_save(data)
+            return {'status': 'otp', 'message': f'First login. Ask {ADMIN_NAME} for your one-time code.'}
+        if not _check_pw(password, u['pw']):
+            _fail('pw', key); _fail('ip', ip or '-')
+            _log(data, 'wrong password', u['name'], device, ip)
+            _auth_save(data)
+            return {'status': 'denied', 'message': 'Wrong name or password.'}
+        if u['status'] == 'blocked':
+            _log(data, 'blocked user tried', u['name'], device, ip)
+            _auth_save(data)
+            return {'status': 'denied', 'message': f'Access removed. Contact {ADMIN_NAME}.'}
+        if u['status'] == 'pending':
+            if not u.get('otp') or time.time() > u.get('otp_expires', 0):
+                _issue_otp(data, u, device, ip)
+                _auth_save(data)
+                return {'status': 'otp', 'message': f'Your earlier code expired. Ask {ADMIN_NAME} for the new one-time code.'}
+            return {'status': 'otp', 'message': f'Waiting for approval. Enter the one-time code from {ADMIN_NAME}.'}
+        token = _new_session(data, key, device)
+        u['logins'] = u.get('logins', 0) + 1
+        u['last_login'] = _now()
+        u['last_device'] = device[:120]
+        _log(data, 'login', u['name'], device, ip)
+        _auth_save(data)
+        return {'status': 'ok', 'token': token, 'name': u['name']}
+def local_verify_otp(name: str, password: str, otp: str, device: str = '', ip: str = '') -> dict:
+    key = _name_key(name)
+    if _limited('otp', key, 6) or _limited('ip', ip or '-', 30):
+        return {'status': 'denied', 'message': 'Too many attempts. Try again in 15 minutes.'}
+    with _AUTH_LOCK:
+        data = _auth_load()
+        u = data['users'].get(key)
+        if u is None or not _check_pw(password or '', u['pw']):
+            _fail('otp', key)
+            return {'status': 'denied', 'message': 'Wrong name or password.'}
+        if u['status'] == 'blocked':
+            return {'status': 'denied', 'message': f'Access removed. Contact {ADMIN_NAME}.'}
+        if u['status'] == 'pending':
+            if time.time() > u.get('otp_expires', 0):
+                _issue_otp(data, u, device, ip)
+                _auth_save(data)
+                return {'status': 'otp', 'message': f'That code expired. Ask {ADMIN_NAME} for the new one.'}
+            if not _hmac.compare_digest((otp or '').strip(), u.get('otp', '')):
+                _fail('otp', key)
+                u['otp_tries'] = u.get('otp_tries', 0) + 1
+                _log(data, 'wrong code', u['name'], device, ip)
+                _auth_save(data)
+                return {'status': 'otp', 'message': 'Wrong code. Check with ' + ADMIN_NAME + '.'}
+            u['status'] = 'approved'
+            u['approved'] = _now()
+            u['approved_by'] = 'code'
+            u.pop('otp', None); u.pop('otp_expires', None)
+            _log(data, 'approved with code', u['name'], device, ip)
+        token = _new_session(data, key, device)
+        u['logins'] = u.get('logins', 0) + 1
+        u['last_login'] = _now()
+        u['last_device'] = device[:120]
+        _log(data, 'login', u['name'], device, ip)
+        _auth_save(data)
+        return {'status': 'ok', 'token': token, 'name': u['name']}
+def local_check(token: str) -> dict:
+    if not token:
+        return {'ok': False}
+    with _AUTH_LOCK:
+        data = _auth_load()
+        s = data['sessions'].get(_tok_hash(token))
+        u = data['users'].get(s['user']) if s else None
+        if not s or not u or u.get('status') != 'approved':
+            return {'ok': False}
+        if s.get('last_seen', '')[:10] != _now()[:10]:
+            s['last_seen'] = _now()
+            _auth_save(data)
+        return {'ok': True, 'name': u['name']}
+def local_logout(token: str):
+    with _AUTH_LOCK:
+        data = _auth_load()
+        if data['sessions'].pop(_tok_hash(token or ''), None) is not None:
+            _auth_save(data)
+# ── desktop app: same calls, answered by the web app ──
+def _remote(path: str, payload: dict) -> dict:
+    try:
+        r = requests.post(AUTH_SERVER + path, json=payload, timeout=20)
+        return r.json()
+    except Exception:
+        return {'status': 'denied', 'ok': False, 'offline': True, 'message': 'Cannot reach the login server. Check your internet connection and try again.'}
+def auth_login(name, password, device='', ip=''):
+    return local_login(name, password, device, ip) if is_web_mode() else _remote('/api/auth/login', {'name': name, 'password': password, 'device': device})
+def auth_verify_otp(name, password, otp, device='', ip=''):
+    return local_verify_otp(name, password, otp, device, ip) if is_web_mode() else _remote('/api/auth/otp', {'name': name, 'password': password, 'otp': otp, 'device': device})
+_CHECK_CACHE = {}
+def auth_check(token) -> dict:
+    if is_web_mode():
+        return local_check(token)
+    hit = _CHECK_CACHE.get(token)
+    if hit and time.time() - hit[0] < 600:
+        return hit[1]
+    res = _remote('/api/auth/check', {'token': token})
+    if res.get('ok'):
+        _CHECK_CACHE[token] = (time.time(), res)
+    return res
+def auth_logout(token):
+    _CHECK_CACHE.pop(token, None)
+    if is_web_mode():
+        local_logout(token)
+    else:
+        _remote('/api/auth/logout', {'token': token})
+# ── admin (Vishal Gala) ──
+def admin_configured() -> bool:
+    return bool(_os.environ.get('ADMIN_PASSWORD') and _os.environ.get('ADMIN_TOTP_SECRET'))
+def admin_login(name: str, password: str, code: str, ip: str = '') -> dict:
+    if not admin_configured():
+        return {'ok': False, 'message': 'Admin access is not set up on this server.'}
+    if _limited('admin', ip or '-', 5) or _limited('admin', 'all', 20):
+        return {'ok': False, 'message': 'Too many attempts. Try again in 15 minutes.'}
+    import pyotp
+    good = (_name_key(name) == _name_key(ADMIN_NAME)
+            and _hmac.compare_digest(password or '', _os.environ['ADMIN_PASSWORD'])
+            and pyotp.TOTP(_os.environ['ADMIN_TOTP_SECRET']).verify((code or '').strip(), valid_window=1))
+    with _AUTH_LOCK:
+        data = _auth_load()
+        if not good:
+            _fail('admin', ip or '-'); _fail('admin', 'all')
+            _log(data, 'admin login failed', _clean_name(name), '', ip)
+            _auth_save(data)
+            return {'ok': False, 'message': 'Wrong details.'}
+        token = _secrets.token_urlsafe(32)
+        data['admin_sessions'][_tok_hash(token)] = {'created': time.time()}
+        _log(data, 'admin login', ADMIN_NAME, '', ip)
+        _auth_save(data)
+        return {'ok': True, 'token': token}
+def admin_ok(token: str) -> bool:
+    if not token:
+        return False
+    with _AUTH_LOCK:
+        s = _auth_load()['admin_sessions'].get(_tok_hash(token))
+    return bool(s and time.time() - s['created'] < 12 * 3600)
+def admin_logout(token: str):
+    with _AUTH_LOCK:
+        data = _auth_load()
+        data['admin_sessions'].pop(_tok_hash(token or ''), None)
+        _auth_save(data)
+def admin_snapshot() -> dict:
+    with _AUTH_LOCK:
+        data = _auth_load()
+    users = sorted(data['users'].items(), key=lambda kv: kv[1]['name'].casefold())
+    return {'users': users, 'log': list(reversed(data['log']))[:200],
+            'sessions': sum(1 for s in data['sessions'].values() if s['user'] in data['users'])}
+def admin_action(key: str, action: str) -> str:
+    with _AUTH_LOCK:
+        data = _auth_load()
+        u = data['users'].get(key)
+        if u is None:
+            return 'User not found.'
+        if action == 'approve':
+            u['status'] = 'approved'; u['approved'] = _now(); u['approved_by'] = 'admin'
+            u.pop('otp', None); u.pop('otp_expires', None)
+        elif action == 'block':
+            u['status'] = 'blocked'
+        elif action == 'unblock':
+            u['status'] = 'approved'
+        elif action == 'remove':
+            data['users'].pop(key)
+        else:
+            return 'Unknown action.'
+        if action in ('block', 'remove'):
+            data['sessions'] = {h: s for h, s in data['sessions'].items() if s['user'] != key}
+        _log(data, f'admin: {action}', u['name'])
+        _auth_save(data)
+    return f"{u['name']}: {action} done."
+def storage_secret() -> str:
+    s = _os.environ.get('STORAGE_SECRET', '').strip()
+    if s:
+        return s
+    f = _auth_dir() / '.storage_secret'
+    try:
+        s = f.read_text().strip()
+    except Exception:
+        s = ''
+    if not s:
+        s = _secrets.token_urlsafe(32)
+        f.write_text(s)
+    return s
+AUTH_CSS = ('.gate.auth .q-field{width:min(300px,80vw);margin-top:4px}'
+            '.gate.auth input{letter-spacing:.14em;font-size:15px}'
+            '.gate.auth input::placeholder{color:#7a7a7a;letter-spacing:.32em;font-size:11px;opacity:1}'
+            '.gate.auth .q-field__append{display:flex}.gate.auth .q-field__append .q-icon{color:#8a8a8a}'
+            '.gate .authbtn{position:relative;z-index:1;margin-top:14px;color:#f3f3f3!important;letter-spacing:.4em;font-size:12px;border:1px solid #5c5c5c;border-radius:2px;padding:4px 22px}'
+            '.gate .authbtn:hover{border-color:#d0d0d0}'
+            '.gate .authback{position:relative;z-index:1;color:#8a8a8a;font-size:11px;letter-spacing:.2em;margin-top:4px}'
+            '.gate .authmsg{position:relative;z-index:1;max-width:min(420px,86vw);text-align:center;line-height:1.5;margin-top:10px}'
+            '.gate .authmsg.info{color:#cfcfcf}'
+            '.adm{max-width:1100px;margin:22px auto;padding:0 16px;font-family:Inter,sans-serif;color:var(--ink)}'
+            '.adm h1{font-size:22px;margin:0}.adm h1 span{color:var(--mute);font-weight:500}'
+            '.adm .admstats{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0}'
+            '.adm .sec{margin:18px 0 8px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#667085}'
+            '.adm .empty{color:var(--mute);font-size:13px;padding:6px 0}'
+            '.adm .admrow{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:8px;flex-wrap:wrap}'
+            '.adm .admrow.pend{border-color:#fec84b;background:#fffaeb}'
+            '.adm .who{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}.adm .who b{font-size:15px}.adm .who small{color:var(--mute);font-size:11.5px}'
+            '.adm .code{font-family:JetBrains Mono,monospace;font-size:24px;font-weight:700;letter-spacing:.18em;color:#b54708;margin-right:10px}'
+            '.adm .chip{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;border-radius:999px;padding:2px 8px;margin-left:6px}'
+            '.adm .chip.ok{background:#dcfae6;color:#067647}.adm .chip.bad{background:#fee4e2;color:#b42318}'
+            '.adm table.admlog{width:100%;border-collapse:collapse;font-size:12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}'
+            '.adm .admlog th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);padding:8px 10px;border-bottom:1px solid var(--line)}'
+            '.adm .admlog td{padding:6px 10px;border-bottom:1px solid var(--line)}'
+            'body.body--dark .adm .admrow.pend{background:#2a2110;border-color:#f5c451}body.body--dark .adm .code{color:#f5c451}')
+GATE_PLATE_HTML = '<div class="stage"><div class="plate"><div class="corners"><span></span><span></span><span></span><span></span></div><div class="eyebrow">CONTROLLED DESK</div><h1><span>Scan</span><span>Trigger</span></h1><div class="rule"></div></div></div>'
 def main_ui():
     # ***<module>.main_ui: Failure: Different bytecode
     from nicegui import ui, run
@@ -1772,9 +2074,233 @@ def main_ui():
             cfg['auto_refresh'] = 'Auto · 30 sec'
     dhan = Dhan(cfg)
     groups_cache = {}
+    from nicegui import app as _app
+    def _client_meta():
+        try:
+            req = ui.context.client.request
+            ua = req.headers.get('user-agent', '')
+            ip = req.headers.get('x-forwarded-for', '').split(',')[0].strip() or (req.client.host if req.client else '')
+        except Exception:
+            ua, ip = '', ''
+        if not is_web_mode():
+            import platform
+            return f'{platform.system()} {platform.release()}', ip
+        osn = next((o for k, o in (('Windows', 'Windows'), ('Android', 'Android'), ('iPhone', 'iPhone'), ('iPad', 'iPad'), ('Mac OS X', 'Mac'), ('Linux', 'Linux')) if k in ua), 'Unknown OS')
+        br = next((b for k, b in (('Edg/', 'Edge'), ('OPR/', 'Opera'), ('Chrome/', 'Chrome'), ('Firefox/', 'Firefox'), ('Safari/', 'Safari')) if k in ua), 'Browser')
+        return f'Web · {br} on {osn}', ip
+    def _get_token():
+        return (_app.storage.user.get('auth') if is_web_mode() else cfg.get('auth_token')) or ''
+    def _set_token(token):
+        if is_web_mode():
+            if token:
+                _app.storage.user['auth'] = token
+            else:
+                _app.storage.user.pop('auth', None)
+        else:
+            if token:
+                cfg['auth_token'] = token
+            else:
+                cfg.pop('auth_token', None)
+            save_config(cfg)
+    def do_logout():
+        tok = _get_token()
+        if tok:
+            auth_logout(tok)
+        _set_token(None)
+        ui.navigate.reload()
+    def login_screen(note: str = ''):
+        ui.add_head_html(f'<style>{CSS}\n{DARK_CSS}\n{AUTH_CSS}</style>')
+        ui.query('body').style('background:#000')
+        st = {'stage': 'pw', 'busy': False}
+        async def go():
+            if st['busy']:
+                return
+            name, pw = (name_in.value or '').strip(), pw_in.value or ''
+            device, ip = _client_meta()
+            st['busy'] = True
+            btn.disable()
+            msg.classes(remove='info')
+            msg.set_text('CHECKING…')
+            try:
+                if st['stage'] == 'pw':
+                    res = await run.io_bound(auth_login, name, pw, device, ip)
+                else:
+                    res = await run.io_bound(auth_verify_otp, name, pw, otp_in.value or '', device, ip)
+            finally:
+                st['busy'] = False
+                btn.enable()
+            if res.get('status') == 'ok' and res.get('token'):
+                _set_token(res['token'])
+                msg.classes(add='info')
+                msg.set_text(f"WELCOME, {res.get('name', name).upper()}")
+                ui.timer(0.4, ui.navigate.reload, once=True)
+            elif res.get('status') == 'otp':
+                st['stage'] = 'otp'
+                name_in.set_visibility(False)
+                pw_in.set_visibility(False)
+                otp_in.set_visibility(True)
+                back.set_visibility(True)
+                prompt.set_content(f'<div class="gprompt">ONE-TIME CODE FROM {ADMIN_NAME.upper()}</div>')
+                btn.set_text('VERIFY')
+                msg.classes(add='info')
+                msg.set_text(res.get('message', ''))
+                otp_in.set_value('')
+                otp_in.run_method('focus')
+            else:
+                msg.set_text(res.get('message') or 'ACCESS DENIED')
+        def go_back():
+            st['stage'] = 'pw'
+            name_in.set_visibility(True)
+            pw_in.set_visibility(True)
+            otp_in.set_visibility(False)
+            back.set_visibility(False)
+            prompt.set_content('<div class="gprompt">SIGN IN</div>')
+            btn.set_text('ENTER')
+            msg.set_text('')
+        with ui.element('div').classes('gate auth'):
+            ui.html(GATE_PLATE_HTML)
+            prompt = ui.html('<div class="gprompt">SIGN IN</div>')
+            name_in = ui.input(placeholder='FULL NAME').props('dark outlined dense autocomplete=username spellcheck=false').on('keydown.enter', go)
+            pw_in = ui.input(placeholder='PASSWORD', password=True, password_toggle_button=True).props('dark outlined dense autocomplete=current-password').on('keydown.enter', go)
+            otp_in = ui.input(placeholder='6-DIGIT CODE').props('dark outlined dense autocomplete=one-time-code inputmode=numeric maxlength=6').on('keydown.enter', go)
+            otp_in.set_visibility(False)
+            btn = ui.button('ENTER', on_click=go).props('flat no-caps').classes('authbtn')
+            back = ui.button('Back', on_click=go_back).props('flat dense no-caps').classes('authback')
+            back.set_visibility(False)
+            msg = ui.label(note).classes('gdeny authmsg')
+            ui.html(f'<div class="gfoot">RESTRICTED DESK · FIRST LOGIN NEEDS A CODE FROM {ADMIN_NAME.upper()}</div>')
+        ui.timer(0.4, lambda: name_in.run_method('focus'), once=True)
+    @ui.page('/admin')
+    def admin_page():
+        ui.add_head_html(f'<style>{CSS}\n{DARK_CSS}\n{AUTH_CSS}</style>')
+        if not is_web_mode():
+            ui.html(f'<div class="adm"><h1>Admin panel</h1><p>The admin panel runs on the web app: <a href="{AUTH_SERVER}/admin">{AUTH_SERVER}/admin</a></p></div>')
+            return
+        if not admin_ok(_app.storage.user.get('admin', '')):
+            ui.query('body').style('background:#000')
+            async def go():
+                _, ip = _client_meta()
+                res = await run.io_bound(admin_login, a_name.value or '', a_pw.value or '', a_code.value or '', ip)
+                if res.get('ok'):
+                    _app.storage.user['admin'] = res['token']
+                    ui.navigate.reload()
+                else:
+                    a_msg.set_text(res.get('message', 'Wrong details.'))
+                    a_code.set_value('')
+            with ui.element('div').classes('gate auth'):
+                ui.html(GATE_PLATE_HTML)
+                ui.html('<div class="gprompt">ADMIN SIGN IN</div>')
+                a_name = ui.input(placeholder='ADMIN NAME').props('dark outlined dense autocomplete=username').on('keydown.enter', go)
+                a_pw = ui.input(placeholder='PASSWORD', password=True, password_toggle_button=True).props('dark outlined dense autocomplete=current-password').on('keydown.enter', go)
+                a_code = ui.input(placeholder='AUTHENTICATOR CODE').props('dark outlined dense autocomplete=one-time-code inputmode=numeric maxlength=6').on('keydown.enter', go)
+                ui.button('ENTER', on_click=go).props('flat no-caps').classes('authbtn')
+                a_msg = ui.label('' if admin_configured() else 'Admin access is not set up on this server yet.').classes('gdeny authmsg')
+            return
+        ui.query('body').style('background:var(--bg)')
+        def admin_out():
+            admin_logout(_app.storage.user.get('admin', ''))
+            _app.storage.user.pop('admin', None)
+            ui.navigate.reload()
+        def act(key, action, label):
+            def run_it():
+                ui.notify(admin_action(key, action))
+                panel.refresh()
+            if action == 'remove':
+                with ui.dialog() as d, ui.card():
+                    ui.label(f'Remove {label}? They will need a new code from you to come back.')
+                    with ui.row():
+                        ui.button('Remove', on_click=lambda: (d.close(), run_it())).props('unelevated color=red no-caps')
+                        ui.button('Cancel', on_click=d.close).props('flat no-caps')
+                d.open()
+            else:
+                run_it()
+        @ui.refreshable
+        def panel():
+            snap = admin_snapshot()
+            users = snap['users']
+            pending = [(k, u) for k, u in users if u['status'] == 'pending']
+            others = [(k, u) for k, u in users if u['status'] != 'pending']
+            ui.html(f'<div class="admstats"><div class="stat"><em>Waiting for code</em><b>{len(pending)}</b></div>'
+                    f'<div class="stat"><em>Approved users</em><b>{sum(1 for _, u in users if u["status"] == "approved")}</b></div>'
+                    f'<div class="stat"><em>Blocked</em><b>{sum(1 for _, u in users if u["status"] == "blocked")}</b></div>'
+                    f'<div class="stat"><em>Total logins</em><b>{sum(u.get("logins", 0) for _, u in users)}</b></div></div>')
+            ui.html('<div class="sec">Waiting for a one-time code</div>')
+            if not pending:
+                ui.html('<div class="empty">No new login requests.</div>')
+            for k, u in pending:
+                expired = time.time() > u.get('otp_expires', 0)
+                with ui.element('div').classes('admrow pend'):
+                    ui.html(f'<div class="who"><b>{u["name"]}</b><small>asked {u.get("created", "")} · {u.get("device", "")}</small></div>'
+                            f'<div class="code">{"expired" if expired else u.get("otp", "—")}</div>')
+                    with ui.row().classes('gap-1 no-wrap'):
+                        ui.button('Approve', on_click=lambda k=k, n=u['name']: act(k, 'approve', n)).props('unelevated dense no-caps color=green-8')
+                        ui.button('Deny', on_click=lambda k=k, n=u['name']: act(k, 'remove', n)).props('flat dense no-caps color=red')
+            ui.html('<div class="sec">Users</div>')
+            if not others:
+                ui.html('<div class="empty">No approved users yet.</div>')
+            for k, u in others:
+                with ui.element('div').classes('admrow'):
+                    chip = 'ok' if u['status'] == 'approved' else 'bad'
+                    ui.html(f'<div class="who"><div><b>{u["name"]}</b> <span class="chip {chip}">{u["status"]}</span></div>'
+                            f'<small>since {u.get("approved") or u.get("created", "")} · {u.get("logins", 0)} logins · last {u.get("last_login") or "never"} · {u.get("last_device") or u.get("device", "")}</small></div>')
+                    with ui.row().classes('gap-1 no-wrap'):
+                        if u['status'] == 'approved':
+                            ui.button('Block', on_click=lambda k=k, n=u['name']: act(k, 'block', n)).props('outline dense no-caps color=orange-9')
+                        else:
+                            ui.button('Unblock', on_click=lambda k=k, n=u['name']: act(k, 'unblock', n)).props('outline dense no-caps color=green-8')
+                        ui.button('Remove', on_click=lambda k=k, n=u['name']: act(k, 'remove', n)).props('flat dense no-caps color=red')
+            ui.html('<div class="sec">Login activity</div>')
+            rows = ''.join(f'<tr><td>{e["at"]}</td><td>{e["name"]}</td><td>{e["event"]}</td><td>{e.get("device", "")}</td><td>{e.get("ip", "")}</td></tr>' for e in snap['log'][:150])
+            ui.html(f'<table class="admlog"><thead><tr><th>Time (IST)</th><th>Name</th><th>Event</th><th>Device</th><th>IP</th></tr></thead><tbody>{rows}</tbody></table>')
+        with ui.element('div').classes('adm'):
+            with ui.row().classes('items-center justify-between w-full'):
+                ui.html(f'<h1>Access control <span>· {ADMIN_NAME}</span></h1>')
+                with ui.row().classes('gap-2'):
+                    ui.button('Refresh', icon='refresh', on_click=lambda: panel.refresh()).props('outline dense no-caps color=primary')
+                    ui.button('Sign out', icon='logout', on_click=admin_out).props('flat dense no-caps color=grey-8')
+            panel()
+        seen = {'pending': {k for k, u in admin_snapshot()['users'] if u['status'] == 'pending'}}
+        def tick():
+            now_pending = {k: u for k, u in admin_snapshot()['users'] if u['status'] == 'pending'}
+            for k in set(now_pending) - seen['pending']:
+                ui.notify(f"New login request: {now_pending[k]['name']} · code {now_pending[k].get('otp', '')}", type='warning', position='top', timeout=0, close_button='OK')
+            seen['pending'] = set(now_pending)
+            panel.refresh()
+        ui.timer(10, tick)
+    if is_web_mode():
+        def _req_ip(req):
+            return req.headers.get('x-forwarded-for', '').split(',')[0].strip() or (req.client.host if req.client else '')
+        async def _body(req):
+            try:
+                b = await req.json()
+                return b if isinstance(b, dict) else {}
+            except Exception:
+                return {}
+        @_app.post('/api/auth/login')
+        async def _api_login(req: _Request):
+            b = await _body(req)
+            return await run.io_bound(local_login, str(b.get('name', '')), str(b.get('password', '')), 'Desktop app · ' + str(b.get('device', ''))[:80], _req_ip(req))
+        @_app.post('/api/auth/otp')
+        async def _api_otp(req: _Request):
+            b = await _body(req)
+            return await run.io_bound(local_verify_otp, str(b.get('name', '')), str(b.get('password', '')), str(b.get('otp', '')), 'Desktop app · ' + str(b.get('device', ''))[:80], _req_ip(req))
+        @_app.post('/api/auth/check')
+        async def _api_check(req: _Request):
+            b = await _body(req)
+            return local_check(str(b.get('token', '')))
+        @_app.post('/api/auth/logout')
+        async def _api_logout(req: _Request):
+            b = await _body(req)
+            local_logout(str(b.get('token', '')))
+            return {'ok': True}
     @ui.page('/', reconnect_timeout=3600)
     def page():
         """one independent session (widgets, instrument, timers) per browser tab / window"""
+        _tok = _get_token() if AUTH_ENABLED else ''
+        _who = (auth_check(_tok) if _tok else {'ok': False}) if AUTH_ENABLED else {'ok': True, 'name': ''}
+        if not _who.get('ok'):
+            login_screen('CANNOT REACH THE LOGIN SERVER. CHECK YOUR INTERNET.' if _who.get('offline') else '')
+            return
         src = DataSource(dhan)
         state = {'sheet_date': None, 'levels': {}, 'adr': None, 'groups': groups_cache, 'busy': False, 'chart_tf': 'daily', 'chart_zoom': None, 'chart_ins': None, 'theme': 'dark' if cfg.get('theme') == 'dark' else 'light'}
         widgets = {}
@@ -2945,6 +3471,8 @@ else bootLoupe();
                     widgets['conn'] = ui.html('')
                     widgets['btnconn'] = ui.button('Connect', on_click=do_connect).props('unelevated color=primary no-caps dense text-color=white')
                     widgets['login'] = ui.button('Login', on_click=settings_dialog).props('flat no-caps dense color=grey-8').tooltip('Login details')
+                    if AUTH_ENABLED:
+                        ui.button(icon='logout', on_click=do_logout).props('flat dense round color=grey-8').tooltip(f"Signed in as {_who.get('name', '')} · Sign out")
                     widgets['theme_btn'] = ui.button(icon='dark_mode', on_click=toggle_theme).props('outline no-caps dense color=grey-8 text-color=grey-9 icon=dark_mode aria-label=Theme').classes('themebtn').tooltip('Switch between light and the original dark desk')
                     widgets['auto'] = ui.select(list(REFRESH_OPTS), value=cfg.get('auto_refresh', 'Auto · 30 sec'), on_change=lambda e: set_auto(e.value)).props('outlined dense options-dense').tooltip('Auto-refresh interval')
                     widgets['refresh'] = ui.button(icon='refresh', on_click=lambda: (setattr(dhan, 'last_error', ''), conn_render(), refresh_history(), refresh_ltp())).props('unelevated round color=primary dense text-color=white size=sm').tooltip('Refresh history + price')
@@ -3029,9 +3557,12 @@ else bootLoupe();
             widgets['gatein'] = ui.input(password=True, password_toggle_button=False).props('dark outlined dense autocomplete=off').on('keydown.enter', try_gate)
             widgets['gatemsg'] = ui.label('').classes('gdeny')
             ui.html('<div class="gfoot">RESTRICTED DESK</div>')
+        if AUTH_ENABLED:
+            gate.set_visibility(False)  # replaced by the name + password login above
         paint_clocks()
         ui.timer(30, paint_clocks)
-        ui.timer(0.4, lambda: widgets['gatein'].run_method('focus'), once=True)
+        if not AUTH_ENABLED:
+            ui.timer(0.4, lambda: widgets['gatein'].run_method('focus'), once=True)
         dhan.last_error = ''
         if dhan.h.get('access-token') or dhan.has_creds():
             dhan.ensure(allow_login=bool(cfg.get('auto_connect', True)))
@@ -3070,7 +3601,7 @@ else bootLoupe();
     if native:
         from nicegui import app as _app
         _app.native.settings['ALLOW_DOWNLOADS'] = True
-    ui.run(title='Scan Trigger · Developer view', host=host, port=port, native=native, window_size=(1360, 900) if native else None, dark=False, reload=False, show=False if web else (not native))
+    ui.run(title='Scan Trigger · Developer view', storage_secret=storage_secret(), host=host, port=port, native=native, window_size=(1360, 900) if native else None, dark=False, reload=False, show=False if web else (not native))
 def check():
     print('Loading scrip master…')
     g = build_instruments(load_scrip_master())
