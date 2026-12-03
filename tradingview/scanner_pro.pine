@@ -20,7 +20,8 @@ showGrid  = input.bool(false, "Level grid (app table)", group="Tables", inline="
 gridPos   = input.string("Bottom right", "", options=["Top right", "Middle right", "Bottom right", "Top left", "Middle left", "Bottom left", "Bottom center"], group="Tables", inline="grid")
 txtSize   = input.string("Large", "Text size", options=["Small", "Normal", "Large", "Huge"], group="Tables")
 lineScope = input.string("Current period", "CR / SL lines", options=["Current period", "Full history", "Off"], group="Chart")
-showTags  = input.bool(true, "Name tags at the line end", group="Chart")
+showTags  = input.bool(true, "Value tags at the line end", group="Chart")
+lineW     = input.int(3, "Line width", minval=1, maxval=6, group="Chart")
 themeSel  = input.string("Auto", "Colours", options=["Auto", "Light", "Dark"], group="Chart")
 
 // ---- theme: follow the chart background unless set ----
@@ -245,15 +246,18 @@ else if ltp > fr
     bBg   := cGrey
     bTx   := cInk
 
+fmt(v) =>
+    na(v) ? "-" : str.tostring(v, "#,##0.00")
+
 // ---- CR and SL lines ----
 newPeriod = timeframe.change(tfStr)
 sameTf    = timeframe.in_seconds() >= timeframe.in_seconds(tfStr)
 cut       = newPeriod and not sameTf
 hist      = lineScope == "Full history"
-plot(hist and not sameTf and not cut ? cr : na, "CR", color=cDone, linewidth=2, style=plot.style_linebr, display=display.pane)
-plot(hist and not sameTf and not cut ? sl : na, "SL", color=cDn,   linewidth=2, style=plot.style_linebr, display=display.pane)
-plot(hist and sameTf ? cr : na, "CR (step)", color=cDone, linewidth=2, style=plot.style_stepline, display=display.pane)
-plot(hist and sameTf ? sl : na, "SL (step)", color=cDn,   linewidth=2, style=plot.style_stepline, display=display.pane)
+plot(hist and not sameTf and not cut ? cr : na, "CR", color=cDone, linewidth=lineW, style=plot.style_linebr, display=display.pane)
+plot(hist and not sameTf and not cut ? sl : na, "SL", color=cDn,   linewidth=lineW, style=plot.style_linebr, display=display.pane)
+plot(hist and sameTf ? cr : na, "CR (step)", color=cDone, linewidth=lineW, style=plot.style_stepline, display=display.pane)
+plot(hist and sameTf ? sl : na, "SL (step)", color=cDn,   linewidth=lineW, style=plot.style_stepline, display=display.pane)
 // values on the right price scale, like TradingView's own price line
 plot(lineScope != "Off" ? cr : na, "CR value", color=crCol, display=display.price_scale)
 plot(lineScope != "Off" ? sl : na, "SL value", color=cDn,   display=display.price_scale)
@@ -274,17 +278,15 @@ if barstate.islast
     x0 = sameTf ? bar_index - 1 : (na(periodBar) ? bar_index - 20 : periodBar)
     if lineScope == "Current period"
         if not na(cr)
-            crLn := line.new(x0, cr, bar_index, cr, color=crCol, width=2, extend=extend.right)
+            crLn := line.new(x0, cr, bar_index, cr, color=crCol, width=lineW, extend=extend.right)
         if not na(sl)
-            slLn := line.new(x0, sl, bar_index, sl, color=cDn, width=2, style=line.style_dashed, extend=extend.right)
+            slLn := line.new(x0, sl, bar_index, sl, color=cDn, width=lineW, extend=extend.right)
     if showTags and lineScope != "Off"
         if not na(cr)
-            crTag := label.new(bar_index + 3, cr, "CR", style=label.style_label_left, color=crCol, textcolor=reached ? #111111 : color.white, size=size.normal)
+            crTag := label.new(bar_index + 3, cr, "CR  " + fmt(cr), style=label.style_label_left, color=crCol, textcolor=reached ? #111111 : color.white, size=size.normal)
         if not na(sl)
-            slTag := label.new(bar_index + 3, sl, "SL", style=label.style_label_left, color=cDn, textcolor=color.white, size=size.normal)
+            slTag := label.new(bar_index + 3, sl, "SL  " + fmt(sl), style=label.style_label_left, color=cDn, textcolor=color.white, size=size.normal)
 
-fmt(v) =>
-    na(v) ? "-" : str.tostring(v, "#,##0.00")
 
 // ---- compact Scanner Pro card ----
 var table card = table.new(posOf(cardPos), 2, 10, bgcolor=cPanel, frame_color=cLine, frame_width=1, border_color=cPanel, border_width=1)
@@ -310,7 +312,7 @@ if barstate.islast
             kv(4, "CR", fmt(cr), crTx, crBg)
             kv(5, "To CR", reached or toCr <= 0 ? "0%" : str.tostring(toCr, "0.00") + "%", cInk, cPanel)
             kv(6, "TP", fmt(tp), crTx, crBg)
-            kv(7, "SL", fmt(sl), cDn, cPanel)
+            kv(7, "SL", na(sl) ? "none - FR below 1st UP" : fmt(sl), na(sl) ? cMute : cDn, cPanel)
             table.cell(card, 0, 8, "higher CB " + fmt(cbLive) + " - " + tfSel, text_color=cMute, text_size=tszSub, text_halign=text.align_left)
             table.merge_cells(card, 0, 8, 1, 8)
 
