@@ -1,19 +1,17 @@
 //@version=6
-// ─────────────────────────────────────────────────────────────────────────────
 // Scanner Pro (CR/FR) for TradingView
 // Same rules as the Scan Trigger desk app (levels_desk_app.py):
-//   • Level grid from the previous period: anchor A = previous close, R = previous high − low
-//   • FR = current period low so far + R          • CR = FR + 50% of R
-//   • TP = the CB that turned CR purple, else the live higher CB above FR
-//   • SL = Support (grey cell) under the red-ratio column that FR sits in
-//   • BDP / WDP = High − 38.2% range / Low + 38.2% range, over the last 2 periods
-//   • Status: Purple · White (above FR) · Sea green (CR reached) · CR failed · Not listed
+//   * Level grid from the previous period: anchor A = previous close, R = previous high - low
+//   * FR = current period low so far + R          * CR = FR + 50% of R
+//   * TP = the CB that turned CR purple, else the live higher CB above FR
+//   * SL = Support (grey cell) under the red-ratio column that FR sits in
+//   * BDP / WDP = High - 38.2% range / Low + 38.2% range, over the last 2 periods
+//   * Status: Purple - White (above FR) - Sea green (CR reached) - CR failed - Not listed
 // Periods are built from daily bars, exactly like the app, so open it on a daily
-// or intraday chart. Pick Daily / Weekly / Monthly / … in the indicator settings.
-// ─────────────────────────────────────────────────────────────────────────────
-indicator("Scanner Pro (CR/FR)", shorttitle="Scanner Pro", overlay=true, max_lines_count=60, max_labels_count=60)
+// or intraday chart. Pick Daily / Weekly / Monthly / ... in the indicator settings.
+indicator("Scanner Pro CR FR", shorttitle="Scanner Pro", overlay=true, max_lines_count=60, max_labels_count=60)
 
-// ── Inputs ───────────────────────────────────────────────────────────────────
+// -- Inputs -------------------------------------------------------------------
 tfSel     = input.string("Daily", "Timeframe", options=["Daily", "Weekly", "Monthly", "Quarterly", "Half-yearly", "Yearly"])
 tickIn    = input.float(0.05, "Tick size (price rounding)", minval=0.0001, step=0.01)
 showSum   = input.bool(true, "Show Scanner Pro panel", group="Display")
@@ -24,7 +22,7 @@ showLines = input.bool(true, "Draw FR / CR / TP / SL lines", group="Display")
 showBW    = input.bool(true, "Draw BDP / WDP lines", group="Display")
 txtSize   = input.string("Small", "Text size", options=["Tiny", "Small", "Normal"], group="Display")
 
-// ── Palette (same as the app) ────────────────────────────────────────────────
+// -- Palette (same as the app) ------------------------------------------------
 cPurple = #6941c6
 cTeal   = #0f766e
 cRed    = #d92d20
@@ -36,7 +34,7 @@ cInk    = #101828
 cMuted  = #667085
 cHead   = #f2f4f7
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
+// -- Helpers ------------------------------------------------------------------
 tfCode(s) =>
     switch s
         "Daily"       => "D"
@@ -121,7 +119,7 @@ frColumn(A, R, f, t, fr) =>
 triggerFor(A, R, f, daily, t, col) =>
     na(col) ? na : col < 7 ? cellOuter(A, R, f, daily, 1, t, col + 1) : cellOuter(A, R, f, daily, 1, t, col)
 
-// ── Period walk on daily bars (runs inside request.security on "D") ─────────
+// -- Period walk on daily bars (runs inside request.security on "D") ---------
 calc() =>
     var float runLow  = na
     var float runHigh = na
@@ -180,7 +178,7 @@ calc() =>
 
 [pC, pH, pL, curLow, curHigh, bdp, wdp, crossed, trigFirst, reached, failedRaw] = request.security(syminfo.tickerid, "D", calc(), lookahead=barmerge.lookahead_off)
 
-// ── Live values (chart price) ────────────────────────────────────────────────
+// -- Live values (chart price) ------------------------------------------------
 ltp    = close
 A      = math.round(pC, 2)
 R      = math.round(pH - pL, 2)
@@ -212,28 +210,28 @@ gate618    = na(A) ? na : cellOuter(A, R, fRatio, isDaily, 1, tick, 3)
 bdpCrossed = not na(cbAbove) and not na(gate618) and pHigh > cbAbove and ltp > gate618
 
 // status
-string stTxt = "Not listed · below FR"
+string stTxt = "Not listed - below FR"
 color  stCol = cMuted
 if failed
     stTxt := "CR failed"
     stCol := cRed
 else if reached
-    stTxt := "Sea green · CR reached"
+    stTxt := "Sea green - CR reached"
     stCol := cTeal
 else if purple
-    stTxt := "Purple · CB crossed"
+    stTxt := "Purple - CB crossed"
     stCol := cPurple
 else if listed
-    stTxt := "White · above FR"
+    stTxt := "White - above FR"
     stCol := cInk
 
-// ── Formatting ───────────────────────────────────────────────────────────────
+// -- Formatting ---------------------------------------------------------------
 px(v) =>
-    na(v) ? "—" : str.tostring(v, "#,##0.00")
+    na(v) ? "-" : str.tostring(v, "#,##0.00")
 pc(v) =>
-    na(v) ? "—" : str.tostring(v, "+0.00;-0.00") + "%"
+    na(v) ? "-" : str.tostring(v, "+0.00;-0.00") + "%"
 
-// ── Scanner Pro panel ────────────────────────────────────────────────────────
+// -- Scanner Pro panel --------------------------------------------------------
 var table sumT = table.new(posOf(sumPos), 2, 18, bgcolor=color.white, border_color=#eaecf0, border_width=1, frame_color=#d0d5dd, frame_width=1)
 
 row(t, r, k, v, vc) =>
@@ -242,7 +240,7 @@ row(t, r, k, v, vc) =>
 
 if showSum and barstate.islast
     table.clear(sumT, 0, 0, 1, 17)
-    table.cell(sumT, 0, 0, "Scanner Pro · " + tfSel, text_color=cInk, bgcolor=cHead, text_size=tsz, text_halign=text.align_left)
+    table.cell(sumT, 0, 0, "Scanner Pro - " + tfSel, text_color=cInk, bgcolor=cHead, text_size=tsz, text_halign=text.align_left)
     table.cell(sumT, 1, 0, syminfo.ticker, text_color=cInk, bgcolor=cHead, text_size=tsz, text_halign=text.align_right)
     table.cell(sumT, 0, 1, stTxt, text_color=stCol, bgcolor=color.new(stCol, 88), text_size=tsz)
     table.merge_cells(sumT, 0, 1, 1, 1)
@@ -255,19 +253,19 @@ if showSum and barstate.islast
         row(sumT, 4,  "Price vs FR",      pc(pctFr), pctFr >= 0 ? cGreen : cRed)
         row(sumT, 5,  "CR",               px(cr), cTeal)
         row(sumT, 6,  "To CR",            pc(toCr), cMuted)
-        row(sumT, 7,  crossed ? "TP · CB that turned purple" : "TP · next CB", px(tp), cPurple)
-        row(sumT, 8,  "SL · support",     px(sl), cRed)
+        row(sumT, 7,  crossed ? "TP - CB that turned purple" : "TP - next CB", px(tp), cPurple)
+        row(sumT, 8,  "SL - support",     px(sl), cRed)
         row(sumT, 9,  "Red ratio column", na(col) ? "below 1st UP" : str.tostring(lad(col + 1, fRatio), "0.000"), cRed)
         row(sumT, 10, "Range (R)",        px(R), cInk)
-        row(sumT, 11, "Anchor · prev close", px(A), cInk)
-        row(sumT, 12, "Period low · high", px(pLow) + " · " + px(pHigh), cInk)
+        row(sumT, 11, "Anchor - prev close", px(A), cInk)
+        row(sumT, 12, "Period low - high", px(pLow) + " - " + px(pHigh), cInk)
         row(sumT, 13, "BDP",              px(bdp), cBlue)
         row(sumT, 14, "WDP",              px(wdp), cOrange)
-        row(sumT, 15, "CB above BDP",     na(cbAbove) ? "—" : px(cbAbove) + " (" + str.tostring(cbAboveRatio, "0.000") + ")", cBlue)
+        row(sumT, 15, "CB above BDP",     na(cbAbove) ? "-" : px(cbAbove) + " (" + str.tostring(cbAboveRatio, "0.000") + ")", cBlue)
         row(sumT, 16, "0.618 CB",         px(gate618), cGold)
         row(sumT, 17, "BDP crossed",      bdpCrossed ? "Yes" : "No", bdpCrossed ? cBlue : cMuted)
 
-// ── Level grid table (the app's 8-column sheet) ──────────────────────────────
+// -- Level grid table (the app's 8-column sheet) ------------------------------
 var table grid = table.new(posOf(gridPos), 9, 7, bgcolor=color.white, border_color=#eaecf0, border_width=1, frame_color=#d0d5dd, frame_width=1)
 
 if showGrid and barstate.islast and not na(pC)
@@ -291,7 +289,7 @@ if showGrid and barstate.islast and not na(pC)
         table.cell(grid, c + 1, 5, px(cellMain(A, R, fRatio, -1, tick, c)),           text_color=cRed,   text_size=tsz)
         table.cell(grid, c + 1, 6, px(cellOuter(A, R, fRatio, isDaily, -1, tick, c)), text_color=cInk,   text_size=tsz)
 
-// ── Lines on the chart ───────────────────────────────────────────────────────
+// -- Lines on the chart -------------------------------------------------------
 var array<line>  lns = array.new<line>()
 var array<label> lbs = array.new<label>()
 

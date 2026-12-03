@@ -1,15 +1,13 @@
 //@version=6
-// ─────────────────────────────────────────────────────────────────────────────
-// Scanner Pro · CR & SL for TradingView
+// Scanner Pro CR and SL for TradingView
 // Same rules as the Scan Trigger desk app (levels_desk_app.py):
-//   • A = previous period close, R = previous period high − low
-//   • FR = current period low so far + R
-//   • CR (Compulsory Range) = FR + 50% of R
-//   • SL = Support (grey cell) under the red-ratio column — the UP column FR sits in
+//   * A = previous period close, R = previous period high - low
+//   * FR = current period low so far + R
+//   * CR (Compulsory Range) = FR + 50% of R
+//   * SL = Support (grey cell) under the red-ratio column - the UP column FR sits in
 // CR and SL follow new period lows bar by bar, exactly like the app.
 // Periods are built from daily bars: use a daily or intraday chart.
-// ─────────────────────────────────────────────────────────────────────────────
-indicator("Scanner Pro · CR & SL", shorttitle="CR & SL", overlay=true, max_labels_count=500)
+indicator("Scanner Pro CR and SL", shorttitle="CR SL", overlay=true, max_labels_count=500)
 
 tfSel     = input.string("Daily", "Timeframe", options=["Daily", "Weekly", "Monthly", "Quarterly", "Half-yearly", "Yearly"])
 tickIn    = input.float(0.05, "Tick size (price rounding)", minval=0.0001, step=0.01)
@@ -115,8 +113,8 @@ pCRs = plot(sameTf ? cr : na, "CR (step)", color=cTeal, width=2, style=plot.styl
 pSLs = plot(sameTf ? sl : na, "SL (step)", color=cRed,  width=2, style=plot.style_stepline)
 plot(showFR and not sameTf and not cut ? fr : na, "FR", color=color.new(cInk, 30), width=1, style=plot.style_linebr)
 plot(showFR and sameTf ? fr : na, "FR (step)", color=color.new(cInk, 30), width=1, style=plot.style_stepline)
-fill(pCR,  pSL,  color=showFill ? color.new(cTeal, 93) : na, title="SL → CR zone")
-fill(pCRs, pSLs, color=showFill ? color.new(cTeal, 93) : na, title="SL → CR zone (step)")
+fill(pCR,  pSL,  color=showFill ? color.new(cTeal, 93) : na, title="SL to CR zone")
+fill(pCRs, pSLs, color=showFill ? color.new(cTeal, 93) : na, title="SL to CR zone (step)")
 
 // events: first touch of CR, and price breaking below SL, once per period each
 var bool crHit = false
