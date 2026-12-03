@@ -1,29 +1,40 @@
 //@version=6
 // Scanner Pro (CR/FR) for TradingView
-// Same rules as the Scan Trigger desk app (levels_desk_app.py):
+// The level table from the Scan Trigger desk app (levels_desk_app.py), same rows,
+// same colours and same highlights, plus CR and SL lines on the chart.
 //   * A = previous period close, R = previous period high - low
 //   * FR = current period low so far + R, CR = FR + 50% of R
 //   * TP = the CB that turned CR purple, else the live higher CB above FR
-//   * SL = Support (grey cell) under the red-ratio column FR sits in
-//   * Status: CR triggered (purple), above FR (white), CR reached (sea green), CR failed (red)
+//   * SL = Support under the column FR sits in
 // Periods are built from daily bars: use a daily or intraday chart.
 indicator("Scanner Pro CR FR", shorttitle="Scanner Pro", overlay=true, max_labels_count=50)
 
 tfSel    = input.string("Daily", "Timeframe", options=["Daily", "Weekly", "Monthly", "Quarterly", "Half-yearly", "Yearly"])
 tickIn   = input.float(0.05, "Tick size (price rounding)", minval=0.0001, step=0.01)
-tblPos   = input.string("Top right", "Table position", options=["Top right", "Middle right", "Bottom right", "Top left", "Bottom left"], group="Display")
-txtSize  = input.string("Normal", "Table text size", options=["Small", "Normal", "Large"], group="Display")
+tblPos   = input.string("Top right", "Table position", options=["Top right", "Middle right", "Bottom right", "Top left", "Bottom left", "Bottom center"], group="Display")
+txtSize  = input.string("Small", "Table text size", options=["Tiny", "Small", "Normal"], group="Display")
 showTags = input.bool(true, "Show CR / SL value at the line end", group="Display")
 
-// app palette
-cPurple = #6941c6
-cTeal   = #0f766e
-cRed    = #d92d20
-cGreen  = #067647
-cInk    = #101828
-cMuted  = #667085
-cHead   = #f9fafb
-cLine   = #eaecf0
+// ---- app colours (light theme) ----
+cPanel   = #ffffff
+cLine    = #e7e9ee
+cInk     = #101828
+cMute    = #667085
+cGold    = #b54708
+cUp      = #17803d
+cDn      = #d92d20
+cGrey    = #eef2f6
+cGreyInk = #344054
+cAnchor  = #6941c6
+cBdp     = #1570ef
+cWdp     = #dc6803
+cHl      = #f5c451
+cHlInk   = #1a1d26
+cRspBg   = #fda29b
+cRspInk  = #7a271a
+cFr      = #067647
+cCrHit   = #ffd60a
+cCrLine  = #0f766e
 
 tfStr = switch tfSel
     "Daily"       => "D"
@@ -37,11 +48,12 @@ tblPosition = switch tblPos
     "Middle right" => position.middle_right
     "Bottom right" => position.bottom_right
     "Top left"     => position.top_left
-    => position.bottom_left
+    "Bottom left"  => position.bottom_left
+    => position.bottom_center
 tsz = switch txtSize
-    "Small" => size.small
-    "Large" => size.large
-    => size.normal
+    "Tiny"   => size.tiny
+    "Normal" => size.normal
+    => size.small
 isDaily = tfSel == "Daily"
 fRatio  = isDaily ? 0.118 : 0.146
 tick    = tickIn
@@ -63,60 +75,69 @@ lad(j, f) =>
         8 => 2.618
         => 4.236
 
-mainAt(A, R, f, j) =>
-    math.abs(A + R * lad(j, f))
+mainAt(A, R, f, sgn, j) =>
+    math.abs(A + sgn * R * lad(j, f))
 
-// UP column c = 0..7: main level, CB (outer) and Support (inner)
-upMain(A, R, f, t, c) =>
-    r05(mainAt(A, R, f, c + 1), t)
+// column c = 0..7. sgn = 1 for the UP side, -1 for the DOWN side
+cellMain(A, R, f, sgn, t, c) =>
+    r05(mainAt(A, R, f, sgn, c + 1), t)
 
-upCB(A, R, f, daily, t, c) =>
+cellOuter(A, R, f, daily, sgn, t, c) =>
     i = c + 1
-    m = mainAt(A, R, f, i)
+    m = mainAt(A, R, f, sgn, i)
     k = (not daily or i == 2) ? A * 0.00073 : 0.0
-    o = i == 2 ? m + k : m + 0.382 * (mainAt(A, R, f, i + 1) - m) + k
+    o = i == 2 ? m + sgn * k : m + 0.382 * (mainAt(A, R, f, sgn, i + 1) - m) + sgn * k
     r05(o, t)
 
-upSupport(A, R, f, daily, t, c) =>
+cellInner(A, R, f, daily, sgn, t, c) =>
     i = c + 1
-    m = mainAt(A, R, f, i)
+    m = mainAt(A, R, f, sgn, i)
     k = (not daily or i == 2) ? A * 0.00073 : 0.0
-    n = i == 2 ? m - k : i == 1 ? m + 0.764 * (mainAt(A, R, f, 0) - m) - k : m + 0.382 * (mainAt(A, R, f, i - 1) - m) - k
+    n = i == 2 ? m - sgn * k : i == 1 ? m + 0.764 * (mainAt(A, R, f, sgn, 0) - m) - sgn * k : m + 0.382 * (mainAt(A, R, f, sgn, i - 1) - m) - sgn * k
     r05(n, t)
 
 // the UP column FR sits in (UP[c] <= FR < UP[c+1]); na below the first UP
 frColumn(A, R, f, t, fr) =>
     int res = na
     for c = 0 to 7
-        lo = upMain(A, R, f, t, c)
-        hi = c < 7 ? upMain(A, R, f, t, c + 1) : na
+        lo = cellMain(A, R, f, 1, t, c)
+        hi = c < 7 ? cellMain(A, R, f, 1, t, c + 1) : na
         if lo <= fr and (na(hi) or fr < hi)
             res := c
             break
     res
 
-// higher CB for an FR column
 higherCB(A, R, f, daily, t, col) =>
-    na(col) ? na : col < 7 ? upCB(A, R, f, daily, t, col + 1) : upCB(A, R, f, daily, t, col)
+    na(col) ? na : col < 7 ? cellOuter(A, R, f, daily, 1, t, col + 1) : cellOuter(A, R, f, daily, 1, t, col)
 
 // ---- period walk on daily bars (runs inside request.security on "D") ----
 calc() =>
     var float runLow  = na
     var float runHigh = na
-    var float pC = na
-    var float pH = na
-    var float pL = na
+    var int   curStart = na
+    var float pC  = na
+    var float pH  = na
+    var float pL  = na
+    var float p2H = na
+    var float p2L = na
+    var int   pStart = na
+    var int   pEnd   = na
     var bool  crossed = false
     var float trig    = na
     var bool  reached = false
     var bool  armed   = false
     var bool  failed  = false
     prevClose = close[1]
+    prevTime  = time[1]
     newP = timeframe.change(tfStr) and not na(runHigh)
     if newP
-        pH := runHigh
-        pL := runLow
-        pC := prevClose
+        p2H := pH
+        p2L := pL
+        pH  := runHigh
+        pL  := runLow
+        pC  := prevClose
+        pStart := curStart
+        pEnd   := prevTime
         runLow  := na
         runHigh := na
         crossed := false
@@ -124,6 +145,8 @@ calc() =>
         reached := false
         armed   := false
         failed  := false
+    if na(runHigh)
+        curStart := time
     runLow  := na(runLow)  ? low  : math.min(runLow, low)
     runHigh := na(runHigh) ? high : math.max(runHigh, high)
     if not na(pC)
@@ -132,22 +155,25 @@ calc() =>
         fr  = r05(runLow + R, tick)
         col = frColumn(A, R, fRatio, tick, fr)
         trg = higherCB(A, R, fRatio, isDaily, tick, col)
-        // CR failed: after the higher CB was reached, a later bar trades below the Support of the red column
         if armed and not na(col)
-            if low < upSupport(A, R, fRatio, isDaily, tick, col)
+            if low < cellInner(A, R, fRatio, isDaily, 1, tick, col)
                 failed := true
-        // CR triggered (purple): price trades above a higher CB that sits above the 3rd CB cell
-        if not na(trg) and trg > upCB(A, R, fRatio, isDaily, tick, 2) and high > trg
+        if not na(trg) and trg > cellOuter(A, R, fRatio, isDaily, 1, tick, 2) and high > trg
             if not crossed
                 trig := trg
             crossed := true
             armed   := true
-        // CR reached (sea green): price trades at or above the CR in force at that moment
         if high >= r05(runLow + 1.5 * R, tick) - 0.000001
             reached := true
-    [pC, pH, pL, runLow, crossed, trig, reached, failed]
+    bdp1 = na(pH)  ? na : r05(pH  - 0.382 * (pH  - pL),  tick)
+    bdp2 = na(p2H) ? na : r05(p2H - 0.382 * (p2H - p2L), tick)
+    wdp1 = na(pL)  ? na : r05(pL  + 0.382 * (pH  - pL),  tick)
+    wdp2 = na(p2L) ? na : r05(p2L + 0.382 * (p2H - p2L), tick)
+    bdp = na(bdp2) ? bdp1 : math.max(bdp1, bdp2)
+    wdp = na(wdp2) ? wdp1 : math.min(wdp1, wdp2)
+    [pC, pH, pL, runLow, bdp, wdp, crossed, trig, reached, pStart, pEnd]
 
-[pC, pH, pL, curLow, crossed, trigFirst, reached, failedRaw] = request.security(syminfo.tickerid, "D", calc(), lookahead=barmerge.lookahead_off)
+[pC, pH, pL, curLow, bdp, wdp, crossed, trigFirst, reached, pStart, pEnd] = request.security(syminfo.tickerid, "D", calc(), lookahead=barmerge.lookahead_off)
 
 // ---- live values ----
 fineTf = timeframe.isintraday or timeframe.isdaily
@@ -159,21 +185,17 @@ fr     = na(pC) ? na : r05(pLow + R, tick)
 cr     = na(pC) ? na : r05(fr + 0.5 * R, tick)
 col    = na(pC) ? na : frColumn(A, R, fRatio, tick, fr)
 cbLive = na(pC) ? na : higherCB(A, R, fRatio, isDaily, tick, col)
-tp     = crossed ? trigFirst : na(cbLive) and not na(pC) ? upCB(A, R, fRatio, isDaily, tick, 0) : cbLive
-sl     = na(col) ? na : upSupport(A, R, fRatio, isDaily, tick, col)
-failed = failedRaw and not reached
-purple = crossed and not reached and not failed
-above  = na(fr) ? na : (ltp - fr) / fr * 100
-toCr   = na(cr) ? na : (cr - ltp) / ltp * 100
+tp     = crossed ? trigFirst : na(cbLive) and not na(pC) ? cellOuter(A, R, fRatio, isDaily, 1, tick, 0) : cbLive
+sl     = na(col) ? na : cellInner(A, R, fRatio, isDaily, 1, tick, col)
 
-// ---- CR and SL lines only ----
+// ---- CR and SL lines ----
 newPeriod = timeframe.change(tfStr)
 sameTf    = timeframe.in_seconds() >= timeframe.in_seconds(tfStr)
 cut       = newPeriod and not sameTf
-plot(sameTf or cut ? na : cr, "CR", color=cTeal, linewidth=2, style=plot.style_linebr)
-plot(sameTf or cut ? na : sl, "SL", color=cRed,  linewidth=2, style=plot.style_linebr)
-plot(sameTf ? cr : na, "CR (step)", color=cTeal, linewidth=2, style=plot.style_stepline)
-plot(sameTf ? sl : na, "SL (step)", color=cRed,  linewidth=2, style=plot.style_stepline)
+plot(sameTf or cut ? na : cr, "CR", color=cCrLine, linewidth=2, style=plot.style_linebr)
+plot(sameTf or cut ? na : sl, "SL", color=cDn,     linewidth=2, style=plot.style_linebr)
+plot(sameTf ? cr : na, "CR (step)", color=cCrLine, linewidth=2, style=plot.style_stepline)
+plot(sameTf ? sl : na, "SL (step)", color=cDn,     linewidth=2, style=plot.style_stepline)
 
 var label crTag = na
 var label slTag = na
@@ -181,68 +203,148 @@ if barstate.islast
     label.delete(crTag)
     label.delete(slTag)
     if showTags and not na(cr)
-        crTag := label.new(bar_index + 2, cr, "CR " + str.tostring(cr, "#,##0.00"), style=label.style_label_left, color=color.new(cTeal, 85), textcolor=cTeal, size=size.small)
+        crTag := label.new(bar_index + 2, cr, "CR " + str.tostring(cr, "#,##0.00"), style=label.style_label_left, color=color.new(cCrLine, 85), textcolor=cCrLine, size=size.small)
     if showTags and not na(sl)
-        slTag := label.new(bar_index + 2, sl, "SL " + str.tostring(sl, "#,##0.00"), style=label.style_label_left, color=color.new(cRed, 85), textcolor=cRed, size=size.small)
+        slTag := label.new(bar_index + 2, sl, "SL " + str.tostring(sl, "#,##0.00"), style=label.style_label_left, color=color.new(cDn, 85), textcolor=cDn, size=size.small)
 
-// ---- Scanner Pro card (same fields as the app) ----
-px(v) =>
+// ---- the app's level table ----
+fmt(v) =>
     na(v) ? "-" : str.tostring(v, "#,##0.00")
 
-string badge = "below FR"
-color  tone  = cMuted
-color  crCol = cInk
-if failed
-    badge := "CR failed"
-    tone  := cRed
-    crCol := cRed
-else if reached
-    badge := "CR reached"
-    tone  := cTeal
-    crCol := cTeal
-else if purple
-    badge := "CR triggered"
-    tone  := cPurple
-    crCol := cPurple
-else if ltp > fr
-    badge := "above FR"
-    tone  := cInk
+// cell value by key: -1 = anchor, otherwise kind * 10 + column
+// kind 0 CB, 1 UP, 2 Support, 3 Resis, 4 Down, 5 DS
+cellVal(kind, c) =>
+    switch kind
+        0 => cellOuter(A, R, fRatio, isDaily, 1, tick, c)
+        1 => cellMain(A, R, fRatio, 1, tick, c)
+        2 => cellInner(A, R, fRatio, isDaily, 1, tick, c)
+        3 => cellInner(A, R, fRatio, isDaily, -1, tick, c)
+        4 => cellMain(A, R, fRatio, -1, tick, c)
+        => cellOuter(A, R, fRatio, isDaily, -1, tick, c)
 
-string toCrTxt = "-"
-color  toCrCol = cMuted
-if reached or (not na(toCr) and toCr <= 0)
-    toCrTxt := "0%"
-    toCrCol := cTeal
-else if not na(toCr)
-    toCrTxt := str.tostring(toCr, "0.00") + "%"
-    toCrCol := cInk
-
-var table card = table.new(tblPosition, 2, 11, bgcolor=color.white, border_color=cLine, border_width=1, frame_color=tone, frame_width=2)
-
-kv(r, k, v, vc) =>
-    table.cell(card, 0, r, k, text_color=cMuted, text_size=tsz, text_halign=text.align_left)
-    table.cell(card, 1, r, v, text_color=vc, text_size=tsz, text_halign=text.align_right)
+var table lv = table.new(tblPosition, 9, 14, bgcolor=cPanel, frame_color=cLine, frame_width=1, border_color=cPanel, border_width=2)
 
 if barstate.islast
-    table.clear(card, 0, 0, 1, 10)
-    table.set_frame_color(card, tone)
-    table.cell(card, 0, 0, syminfo.ticker, text_color=cInk, bgcolor=cHead, text_size=tsz, text_halign=text.align_left)
-    table.cell(card, 1, 0, badge, text_color=failed or reached or purple ? color.white : tone, bgcolor=failed or reached or purple ? tone : color.new(tone, 88), text_size=tsz)
-    table.cell(card, 0, 1, syminfo.description, text_color=cMuted, text_size=size.small, text_halign=text.align_left)
-    table.merge_cells(card, 0, 1, 1, 1)
+    table.clear(lv, 0, 0, 8, 13)
+    // title
+    table.cell(lv, 0, 0, tfSel + "   " + syminfo.ticker, text_color=cInk, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
+    table.merge_cells(lv, 0, 0, 8, 0)
     if na(pC)
-        table.cell(card, 0, 2, "Not enough history for " + tfSel, text_color=cMuted, text_size=tsz)
-        table.merge_cells(card, 0, 2, 1, 2)
+        table.cell(lv, 0, 1, "Not enough history for " + tfSel, text_color=cMute, text_size=tsz)
+        table.merge_cells(lv, 0, 1, 8, 1)
     else
-        kv(2, "Price", px(ltp), cInk)
-        kv(3, "FR", px(fr), cInk)
-        kv(4, "Above", str.tostring(above, "+0.00;-0.00") + "%", above >= 0 ? cGreen : cRed)
-        kv(5, "CR", px(cr), crCol)
-        kv(6, "To CR", toCrTxt, toCrCol)
-        kv(7, "TP", px(tp), cPurple)
-        kv(8, "SL", px(sl), cRed)
-        table.cell(card, 0, 9, "higher CB " + px(cbLive) + " - " + tfSel, text_color=cMuted, text_size=size.small, text_halign=text.align_left)
-        table.merge_cells(card, 0, 9, 1, 9)
+        // nearest level below / above price (yellow), cells nearest BDP / WDP (white)
+        float bVal = na
+        int   bKey = na
+        float aVal = na
+        int   aKey = na
+        int   nbKey = na
+        float nbD = na
+        int   nwKey = na
+        float nwD = na
+        for k = 0 to 48
+            int key = k == 0 ? -1 : int(math.floor((k - 1) / 6)) + 10 * ((k - 1) % 6)
+            v = k == 0 ? A : cellVal((k - 1) % 6, int(math.floor((k - 1) / 6)))
+            if v <= ltp and (na(bVal) or v > bVal)
+                bVal := v
+                bKey := key
+            if v >= ltp and (na(aVal) or v < aVal)
+                aVal := v
+                aKey := key
+            if not na(bdp) and (na(nbD) or math.abs(v - bdp) < nbD)
+                nbD := math.abs(v - bdp)
+                nbKey := key
+            if not na(wdp) and (na(nwD) or math.abs(v - wdp) < nwD)
+                nwD := math.abs(v - wdp)
+                nwKey := key
+        loB = na(bVal) ? -1e12 : bVal
+        hiA = na(aVal) ? 1e12 : aVal
+        bdpHl = not na(bdp) and ((bdp <= ltp and bdp > loB) or (bdp >= ltp and bdp < hiA))
+        wdpHl = not na(wdp) and ((wdp <= ltp and wdp > loB) or (wdp >= ltp and wdp < hiA))
+        red = crossed and not na(col) ? col : -1
+
+        // stats line: Anchor, Range, FR, CR, High, Low, TP
+        crBg  = reached ? cCrHit : cPanel
+        crTx  = reached ? #111111 : crossed ? cAnchor : cInk
+        table.cell(lv, 0, 1, "ANCHOR", text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.cell(lv, 1, 1, "RANGE",  text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.cell(lv, 2, 1, "FR",     text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.cell(lv, 3, 1, "CR",     text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.cell(lv, 4, 1, "HIGH",   text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.cell(lv, 5, 1, "LOW",    text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.cell(lv, 6, 1, "TP",     text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.merge_cells(lv, 7, 1, 8, 1)
+        table.cell(lv, 0, 2, fmt(A),  text_color=cInk, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
+        table.cell(lv, 1, 2, fmt(R),  text_color=cInk, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
+        table.cell(lv, 2, 2, fmt(fr), text_color=cFr,  text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
+        table.cell(lv, 3, 2, fmt(cr), text_color=crTx, bgcolor=crBg, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
+        table.cell(lv, 4, 2, fmt(pH), text_color=cInk, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
+        table.cell(lv, 5, 2, fmt(pL), text_color=cInk, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
+        table.cell(lv, 6, 2, fmt(tp), text_color=reached ? #111111 : crossed ? cAnchor : cInk, bgcolor=reached ? cCrHit : cPanel, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
+        table.merge_cells(lv, 7, 2, 8, 2)
+
+        // Timeframe and Stop loss
+        sd = str.format_time(pStart, "yyyy-MM-dd", syminfo.timezone)
+        ed = str.format_time(pEnd, "yyyy-MM-dd", syminfo.timezone)
+        period = sd == ed ? sd : sd + " to " + ed
+        table.cell(lv, 0, 3, "TIMEFRAME", text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.merge_cells(lv, 0, 3, 4, 3)
+        table.cell(lv, 5, 3, "STOP LOSS", text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.merge_cells(lv, 5, 3, 8, 3)
+        table.cell(lv, 0, 4, period, text_color=cInk, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
+        table.merge_cells(lv, 0, 4, 4, 4)
+        table.cell(lv, 5, 4, fmt(sl), text_color=red >= 0 ? cDn : cInk, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
+        table.merge_cells(lv, 5, 4, 8, 4)
+
+        // row labels
+        table.cell(lv, 0, 5,  "ratio",     text_color=cMute, text_size=tsz, text_halign=text.align_right)
+        table.cell(lv, 0, 6,  "CB",        text_color=cMute, text_size=tsz, text_halign=text.align_right)
+        table.cell(lv, 0, 7,  "UP",        text_color=cMute, text_size=tsz, text_halign=text.align_right)
+        table.cell(lv, 0, 8,  "Support",   text_color=cMute, text_size=tsz, text_halign=text.align_right)
+        table.cell(lv, 0, 9,  "anchor",    text_color=cMute, text_size=tsz, text_halign=text.align_right)
+        table.cell(lv, 0, 10, "Resis",     text_color=cMute, text_size=tsz, text_halign=text.align_right)
+        table.cell(lv, 0, 11, "Down",      text_color=cMute, text_size=tsz, text_halign=text.align_right)
+        table.cell(lv, 0, 12, "DS",        text_color=cMute, text_size=tsz, text_halign=text.align_right)
+        table.cell(lv, 0, 13, "BDP / WDP", text_color=cMute, text_size=tsz, text_halign=text.align_right)
+
+        // ratio header, red ratio column once CR is triggered
+        for c = 0 to 7
+            isRed = c == red
+            table.cell(lv, c + 1, 5, str.tostring(lad(c + 1, fRatio), "0.000"), text_color=isRed ? color.white : cGold, bgcolor=isRed ? cDn : cPanel, text_size=tsz, text_formatting=text.format_bold)
+
+        // CB / UP / Support / Resis / Down / DS rows
+        for kind = 0 to 5
+            rowIx = kind < 3 ? 6 + kind : 7 + kind
+            for c = 0 to 7
+                key = c + 10 * kind
+                v = cellVal(kind, c)
+                isMain = kind == 1 or kind == 4
+                color bg = kind == 1 ? cUp : kind == 4 ? cDn : cGrey
+                color tx = isMain ? color.white : cGreyInk
+                if kind == 2 and c == red
+                    bg := cRspBg
+                    tx := cRspInk
+                if key == aKey or key == bKey
+                    bg := cHl
+                    tx := cHlInk
+                else if key == nbKey or key == nwKey
+                    bg := color.white
+                    tx := cInk
+                bold = isMain or (kind == 2 and c == red) or key == aKey or key == bKey
+                table.cell(lv, c + 1, rowIx, fmt(v), text_color=tx, bgcolor=bg, text_size=tsz, text_formatting=bold ? text.format_bold : text.format_none)
+
+        // anchor row across all 8 columns
+        anHl = aKey == -1 or bKey == -1
+        table.cell(lv, 1, 9, fmt(A), text_color=anHl ? cHlInk : color.white, bgcolor=anHl ? cHl : cAnchor, text_size=tsz, text_formatting=text.format_bold)
+        table.merge_cells(lv, 1, 9, 8, 9)
+
+        // BDP / WDP row
+        table.cell(lv, 1, 13, "BDP", text_color=color.white, bgcolor=cBdp, text_size=tsz, text_formatting=text.format_bold)
+        table.cell(lv, 2, 13, fmt(bdp), text_color=bdpHl ? cInk : color.white, bgcolor=bdpHl ? color.white : cBdp, text_size=tsz, text_formatting=text.format_bold)
+        table.merge_cells(lv, 2, 13, 4, 13)
+        table.cell(lv, 5, 13, "WDP", text_color=color.white, bgcolor=cWdp, text_size=tsz, text_formatting=text.format_bold)
+        table.cell(lv, 6, 13, fmt(wdp), text_color=wdpHl ? cInk : color.white, bgcolor=wdpHl ? color.white : cWdp, text_size=tsz, text_formatting=text.format_bold)
+        table.merge_cells(lv, 6, 13, 8, 13)
 
 alertcondition(ta.crossover(high, cr), "CR reached", "{{ticker}} reached CR")
 alertcondition(ta.crossunder(low, sl), "SL broken", "{{ticker}} broke below SL")
