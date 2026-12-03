@@ -12,7 +12,7 @@
 // Periods are built from daily bars: use a daily or intraday chart.
 indicator("Scanner Pro CR FR", shorttitle="Scanner Pro", overlay=true, max_lines_count=50, max_labels_count=50)
 
-tfSel     = input.string("Daily", "Timeframe", options=["Daily", "Weekly", "Monthly", "Quarterly", "Half-yearly", "Yearly"])
+tfIn      = input.string("Auto (chart)", "Timeframe", options=["Auto (chart)", "Daily", "Weekly", "Monthly", "Quarterly", "Half-yearly", "Yearly"], tooltip="Auto follows the chart: minutes, hours and D use Daily; W Weekly; M Monthly; 3M Quarterly; 6M Half-yearly; 12M Yearly")
 tickIn    = input.float(0.05, "Tick size (price rounding)", minval=0.0001, step=0.01)
 showCard  = input.bool(true, "Scanner Pro card", group="Tables", inline="card")
 cardPos   = input.string("Top right", "", options=["Top right", "Middle right", "Bottom right", "Top left", "Middle left", "Bottom left"], group="Tables", inline="card")
@@ -55,6 +55,13 @@ cDoneInk = isDark ? #04221f : #ffffff
 cFail    = isDark ? #ff4d43 : #d92d20
 cFailInk = isDark ? #2a0c0c : #ffffff
 cHead    = isDark ? #16213a : #f8fafc
+
+// Auto: intraday and D -> Daily, W -> Weekly, M / 2M -> Monthly, 3M to 5M -> Quarterly, 6M to 11M -> Half-yearly, 12M -> Yearly
+// timeframe.main_period is the chart's own timeframe, also inside request.security (where the period walk runs)
+chartSec = timeframe.in_seconds(timeframe.main_period)
+monthSec = timeframe.in_seconds("M")
+autoTf = chartSec <= 86400 ? "Daily" : chartSec < monthSec * 0.9 ? "Weekly" : chartSec < monthSec * 2.9 ? "Monthly" : chartSec < monthSec * 5.9 ? "Quarterly" : chartSec < monthSec * 11.9 ? "Half-yearly" : "Yearly"
+tfSel = tfIn == "Auto (chart)" ? autoTf : tfIn
 
 tfStr = switch tfSel
     "Daily"       => "D"
@@ -220,7 +227,6 @@ failed = failedRaw and not reached
 purple = crossed and not reached and not failed
 // CB: the CB that activated the stock, else the live higher CB above FR
 cb     = tp
-toCb   = na(cb) ? na : (cb - ltp) / ltp * 100
 
 // status, same names and colours as the app's Scanner Pro cards
 string badge = "below FR"
@@ -312,13 +318,11 @@ if barstate.islast
             kv(1, "Price", fmt(ltp), cInk, cPanel)
             kv(2, "FR", fmt(fr), cFr, cPanel)
             kv(3, "CR", fmt(cr), crTx, crBg)
-            // CB section: the higher CB; once price trades above it the stock is activated
+            // CB: the higher CB; purple once price has traded above it (stock activated)
             kv(4, "CB", fmt(cb), crossed ? cHot : cInk, cPanel)
-            kv(5, "CB status", crossed ? "reached" : na(toCb) ? "-" : str.tostring(toCb, "0.00") + "% away", crossed ? cHotInk : cInk, crossed ? cHot : cPanel)
-            kv(6, "TP", fmt(tp), crTx, crBg)
-            kv(7, "SL", na(sl) ? "none - FR below 1st UP" : fmt(sl), na(sl) ? cMute : cDn, cPanel)
-            table.cell(card, 0, 8, crossed ? "CR / SL lines on - " + tfSel : "lines show once CB is reached - " + tfSel, text_color=cMute, text_size=tszSub, text_halign=text.align_left)
-            table.merge_cells(card, 0, 8, 1, 8)
+            kv(5, "SL", na(sl) ? "none - FR below 1st UP" : fmt(sl), na(sl) ? cMute : cDn, cPanel)
+            table.cell(card, 0, 6, tfSel + (crossed ? " - CB reached, lines on" : " - lines show once CB is reached"), text_color=cMute, text_size=tszSub, text_halign=text.align_left)
+            table.merge_cells(card, 0, 6, 1, 6)
 
 // ---- the app level grid (optional) ----
 // cell value by key: -1 = anchor, otherwise kind * 10 + column
