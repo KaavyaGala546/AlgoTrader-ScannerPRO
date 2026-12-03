@@ -107,12 +107,12 @@ newPeriod = timeframe.change(tfStr)
 sameTf    = timeframe.in_seconds() >= timeframe.in_seconds(tfStr)
 cut       = newPeriod and not sameTf
 
-pCR  = plot(sameTf or cut ? na : cr, "CR", color=cTeal, width=2, style=plot.style_linebr)
-pSL  = plot(sameTf or cut ? na : sl, "SL", color=cRed,  width=2, style=plot.style_linebr)
-pCRs = plot(sameTf ? cr : na, "CR (step)", color=cTeal, width=2, style=plot.style_stepline)
-pSLs = plot(sameTf ? sl : na, "SL (step)", color=cRed,  width=2, style=plot.style_stepline)
-plot(showFR and not sameTf and not cut ? fr : na, "FR", color=color.new(cInk, 30), width=1, style=plot.style_linebr)
-plot(showFR and sameTf ? fr : na, "FR (step)", color=color.new(cInk, 30), width=1, style=plot.style_stepline)
+pCR  = plot(sameTf or cut ? na : cr, "CR", color=cTeal, linewidth=2, style=plot.style_linebr)
+pSL  = plot(sameTf or cut ? na : sl, "SL", color=cRed,  linewidth=2, style=plot.style_linebr)
+pCRs = plot(sameTf ? cr : na, "CR (step)", color=cTeal, linewidth=2, style=plot.style_stepline)
+pSLs = plot(sameTf ? sl : na, "SL (step)", color=cRed,  linewidth=2, style=plot.style_stepline)
+plot(showFR and not sameTf and not cut ? fr : na, "FR", color=color.new(cInk, 30), linewidth=1, style=plot.style_linebr)
+plot(showFR and sameTf ? fr : na, "FR (step)", color=color.new(cInk, 30), linewidth=1, style=plot.style_stepline)
 fill(pCR,  pSL,  color=showFill ? color.new(cTeal, 93) : na, title="SL to CR zone")
 fill(pCRs, pSLs, color=showFill ? color.new(cTeal, 93) : na, title="SL to CR zone (step)")
 
