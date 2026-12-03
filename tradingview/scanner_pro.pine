@@ -1,74 +1,55 @@
 //@version=6
 // Scanner Pro (CR/FR) for TradingView
 // Same rules as the Scan Trigger desk app (levels_desk_app.py):
-//   * Level grid from the previous period: anchor A = previous close, R = previous high - low
-//   * FR = current period low so far + R          * CR = FR + 50% of R
+//   * A = previous period close, R = previous period high - low
+//   * FR = current period low so far + R, CR = FR + 50% of R
 //   * TP = the CB that turned CR purple, else the live higher CB above FR
-//   * SL = Support (grey cell) under the red-ratio column that FR sits in
-//   * BDP / WDP = High - 38.2% range / Low + 38.2% range, over the last 2 periods
-//   * Status: Purple - White (above FR) - Sea green (CR reached) - CR failed - Not listed
-// Periods are built from daily bars, exactly like the app, so open it on a daily
-// or intraday chart. Pick Daily / Weekly / Monthly / ... in the indicator settings.
-indicator("Scanner Pro CR FR", shorttitle="Scanner Pro", overlay=true, max_lines_count=60, max_labels_count=60)
+//   * SL = Support (grey cell) under the red-ratio column FR sits in
+//   * Status: CR triggered (purple), above FR (white), CR reached (sea green), CR failed (red)
+// Periods are built from daily bars: use a daily or intraday chart.
+indicator("Scanner Pro CR FR", shorttitle="Scanner Pro", overlay=true, max_labels_count=50)
 
-// -- Inputs -------------------------------------------------------------------
-tfSel     = input.string("Daily", "Timeframe", options=["Daily", "Weekly", "Monthly", "Quarterly", "Half-yearly", "Yearly"])
-tickIn    = input.float(0.05, "Tick size (price rounding)", minval=0.0001, step=0.01)
-showSum   = input.bool(true, "Show Scanner Pro panel", group="Display")
-sumPos    = input.string("Top right", "Panel position", options=["Top right", "Middle right", "Bottom right", "Top left", "Bottom left"], group="Display")
-showGrid  = input.bool(false, "Show level grid table", group="Display")
-gridPos   = input.string("Bottom right", "Grid position", options=["Top right", "Middle right", "Bottom right", "Top left", "Bottom left", "Bottom center"], group="Display")
-showLines = input.bool(true, "Draw FR / CR / TP / SL lines", group="Display")
-showBW    = input.bool(true, "Draw BDP / WDP lines", group="Display")
-txtSize   = input.string("Small", "Text size", options=["Tiny", "Small", "Normal"], group="Display")
+tfSel    = input.string("Daily", "Timeframe", options=["Daily", "Weekly", "Monthly", "Quarterly", "Half-yearly", "Yearly"])
+tickIn   = input.float(0.05, "Tick size (price rounding)", minval=0.0001, step=0.01)
+tblPos   = input.string("Top right", "Table position", options=["Top right", "Middle right", "Bottom right", "Top left", "Bottom left"], group="Display")
+txtSize  = input.string("Normal", "Table text size", options=["Small", "Normal", "Large"], group="Display")
+showTags = input.bool(true, "Show CR / SL value at the line end", group="Display")
 
-// -- Palette (same as the app) ------------------------------------------------
+// app palette
 cPurple = #6941c6
 cTeal   = #0f766e
 cRed    = #d92d20
-cBlue   = #1570ef
 cGreen  = #067647
-cGold   = #c9a227
-cOrange = #dc6803
 cInk    = #101828
 cMuted  = #667085
-cHead   = #f2f4f7
+cHead   = #f9fafb
+cLine   = #eaecf0
 
-// -- Helpers ------------------------------------------------------------------
-tfCode(s) =>
-    switch s
-        "Daily"       => "D"
-        "Weekly"      => "W"
-        "Monthly"     => "M"
-        "Quarterly"   => "3M"
-        "Half-yearly" => "6M"
-        => "12M"
-
-posOf(s) =>
-    switch s
-        "Top right"     => position.top_right
-        "Middle right"  => position.middle_right
-        "Bottom right"  => position.bottom_right
-        "Top left"      => position.top_left
-        "Bottom left"   => position.bottom_left
-        => position.bottom_center
-
-sizeOf(s) =>
-    switch s
-        "Tiny"   => size.tiny
-        "Normal" => size.normal
-        => size.small
-
-tfStr   = tfCode(tfSel)
+tfStr = switch tfSel
+    "Daily"       => "D"
+    "Weekly"      => "W"
+    "Monthly"     => "M"
+    "Quarterly"   => "3M"
+    "Half-yearly" => "6M"
+    => "12M"
+tblPosition = switch tblPos
+    "Top right"    => position.top_right
+    "Middle right" => position.middle_right
+    "Bottom right" => position.bottom_right
+    "Top left"     => position.top_left
+    => position.bottom_left
+tsz = switch txtSize
+    "Small" => size.small
+    "Large" => size.large
+    => size.normal
 isDaily = tfSel == "Daily"
 fRatio  = isDaily ? 0.118 : 0.146
 tick    = tickIn
-tsz     = sizeOf(txtSize)
 
+// ---- level grid (same as compute() in the app) ----
 r05(x, t) =>
     na(x) ? na : math.round(math.round(x / t) * t, 2)
 
-// ladder: 0, f, 0.236, 0.382, 0.618, 1, 1.272, 1.618, 2.618, 4.236
 lad(j, f) =>
     switch j
         0 => 0.0
@@ -82,64 +63,60 @@ lad(j, f) =>
         8 => 2.618
         => 4.236
 
-mainAt(A, R, f, sgn, j) =>
-    math.abs(A + sgn * R * lad(j, f))
+mainAt(A, R, f, j) =>
+    math.abs(A + R * lad(j, f))
 
-// column c = 0..7 (ratio f, 0.236, 0.382, 0.618, 1, 1.272, 1.618, 2.618)
-// outer = CB, main = UP/DN level, inner = Support
-cellMain(A, R, f, sgn, t, c) =>
-    r05(mainAt(A, R, f, sgn, c + 1), t)
+// UP column c = 0..7: main level, CB (outer) and Support (inner)
+upMain(A, R, f, t, c) =>
+    r05(mainAt(A, R, f, c + 1), t)
 
-cellOuter(A, R, f, daily, sgn, t, c) =>
+upCB(A, R, f, daily, t, c) =>
     i = c + 1
-    m = mainAt(A, R, f, sgn, i)
+    m = mainAt(A, R, f, i)
     k = (not daily or i == 2) ? A * 0.00073 : 0.0
-    o = i == 2 ? m + sgn * k : m + 0.382 * (mainAt(A, R, f, sgn, i + 1) - m) + sgn * k
+    o = i == 2 ? m + k : m + 0.382 * (mainAt(A, R, f, i + 1) - m) + k
     r05(o, t)
 
-cellInner(A, R, f, daily, sgn, t, c) =>
+upSupport(A, R, f, daily, t, c) =>
     i = c + 1
-    m = mainAt(A, R, f, sgn, i)
+    m = mainAt(A, R, f, i)
     k = (not daily or i == 2) ? A * 0.00073 : 0.0
-    n = i == 2 ? m - sgn * k : i == 1 ? m + 0.764 * (mainAt(A, R, f, sgn, 0) - m) - sgn * k : m + 0.382 * (mainAt(A, R, f, sgn, i - 1) - m) - sgn * k
+    n = i == 2 ? m - k : i == 1 ? m + 0.764 * (mainAt(A, R, f, 0) - m) - k : m + 0.382 * (mainAt(A, R, f, i - 1) - m) - k
     r05(n, t)
 
 // the UP column FR sits in (UP[c] <= FR < UP[c+1]); na below the first UP
 frColumn(A, R, f, t, fr) =>
     int res = na
     for c = 0 to 7
-        lo = cellMain(A, R, f, 1, t, c)
-        hi = c < 7 ? cellMain(A, R, f, 1, t, c + 1) : na
+        lo = upMain(A, R, f, t, c)
+        hi = c < 7 ? upMain(A, R, f, t, c + 1) : na
         if lo <= fr and (na(hi) or fr < hi)
             res := c
             break
     res
 
-// higher CB in force for an FR column
-triggerFor(A, R, f, daily, t, col) =>
-    na(col) ? na : col < 7 ? cellOuter(A, R, f, daily, 1, t, col + 1) : cellOuter(A, R, f, daily, 1, t, col)
+// higher CB for an FR column
+higherCB(A, R, f, daily, t, col) =>
+    na(col) ? na : col < 7 ? upCB(A, R, f, daily, t, col + 1) : upCB(A, R, f, daily, t, col)
 
-// -- Period walk on daily bars (runs inside request.security on "D") ---------
+// ---- period walk on daily bars (runs inside request.security on "D") ----
 calc() =>
     var float runLow  = na
     var float runHigh = na
-    var float pC  = na
-    var float pH  = na
-    var float pL  = na
-    var float p2H = na
-    var float p2L = na
+    var float pC = na
+    var float pH = na
+    var float pL = na
     var bool  crossed = false
     var float trig    = na
     var bool  reached = false
     var bool  armed   = false
     var bool  failed  = false
     prevClose = close[1]
-    if timeframe.change(tfStr) and not na(runHigh)
-        p2H := pH
-        p2L := pL
-        pH  := runHigh
-        pL  := runLow
-        pC  := prevClose
+    newP = timeframe.change(tfStr) and not na(runHigh)
+    if newP
+        pH := runHigh
+        pL := runLow
+        pC := prevClose
         runLow  := na
         runHigh := na
         crossed := false
@@ -154,174 +131,118 @@ calc() =>
         R   = math.round(pH - pL, 2)
         fr  = r05(runLow + R, tick)
         col = frColumn(A, R, fRatio, tick, fr)
-        trg = triggerFor(A, R, fRatio, isDaily, tick, col)
-        // CR failed: after the higher CB was reached, a later bar trades below Support of the red column
+        trg = higherCB(A, R, fRatio, isDaily, tick, col)
+        // CR failed: after the higher CB was reached, a later bar trades below the Support of the red column
         if armed and not na(col)
-            if low < cellInner(A, R, fRatio, isDaily, 1, tick, col)
+            if low < upSupport(A, R, fRatio, isDaily, tick, col)
                 failed := true
-        // purple: price trades above a higher CB that sits above the 3rd CB cell (0.382 column)
-        if not na(trg) and trg > cellOuter(A, R, fRatio, isDaily, 1, tick, 2) and high > trg
+        // CR triggered (purple): price trades above a higher CB that sits above the 3rd CB cell
+        if not na(trg) and trg > upCB(A, R, fRatio, isDaily, tick, 2) and high > trg
             if not crossed
                 trig := trg
             crossed := true
             armed   := true
-        // sea green: price trades at or above the CR in force at that moment
-        if high >= r05(runLow + 1.5 * R, tick) - 1e-6
+        // CR reached (sea green): price trades at or above the CR in force at that moment
+        if high >= r05(runLow + 1.5 * R, tick) - 0.000001
             reached := true
-    bdp1 = na(pH)  ? na : r05(pH  - 0.382 * (pH  - pL),  tick)
-    bdp2 = na(p2H) ? na : r05(p2H - 0.382 * (p2H - p2L), tick)
-    wdp1 = na(pL)  ? na : r05(pL  + 0.382 * (pH  - pL),  tick)
-    wdp2 = na(p2L) ? na : r05(p2L + 0.382 * (p2H - p2L), tick)
-    bdp = na(bdp2) ? bdp1 : math.max(bdp1, bdp2)
-    wdp = na(wdp2) ? wdp1 : math.min(wdp1, wdp2)
-    [pC, pH, pL, runLow, runHigh, bdp, wdp, crossed, trig, reached, failed]
+    [pC, pH, pL, runLow, crossed, trig, reached, failed]
 
-[pC, pH, pL, curLow, curHigh, bdp, wdp, crossed, trigFirst, reached, failedRaw] = request.security(syminfo.tickerid, "D", calc(), lookahead=barmerge.lookahead_off)
+[pC, pH, pL, curLow, crossed, trigFirst, reached, failedRaw] = request.security(syminfo.tickerid, "D", calc(), lookahead=barmerge.lookahead_off)
 
-// -- Live values (chart price) ------------------------------------------------
+// ---- live values ----
+fineTf = timeframe.isintraday or timeframe.isdaily
 ltp    = close
 A      = math.round(pC, 2)
 R      = math.round(pH - pL, 2)
-fineTf = timeframe.isintraday or timeframe.isdaily
 pLow   = fineTf ? math.min(curLow, low) : curLow
-pHigh  = fineTf ? math.max(curHigh, high, ltp) : math.max(curHigh, ltp)
-fr     = r05(pLow + R, tick)
-cr     = r05(fr + 0.5 * R, tick)
-col    = frColumn(A, R, fRatio, tick, fr)
-cbLive = triggerFor(A, R, fRatio, isDaily, tick, col)
-tp     = crossed ? trigFirst : na(cbLive) ? cellOuter(A, R, fRatio, isDaily, 1, tick, 0) : cbLive
-sl     = na(col) ? na : cellInner(A, R, fRatio, isDaily, 1, tick, col)
+fr     = na(pC) ? na : r05(pLow + R, tick)
+cr     = na(pC) ? na : r05(fr + 0.5 * R, tick)
+col    = na(pC) ? na : frColumn(A, R, fRatio, tick, fr)
+cbLive = na(pC) ? na : higherCB(A, R, fRatio, isDaily, tick, col)
+tp     = crossed ? trigFirst : na(cbLive) and not na(pC) ? upCB(A, R, fRatio, isDaily, tick, 0) : cbLive
+sl     = na(col) ? na : upSupport(A, R, fRatio, isDaily, tick, col)
 failed = failedRaw and not reached
 purple = crossed and not reached and not failed
-listed = ltp > fr or reached or purple or failed
-pctFr  = (ltp - fr) / fr * 100
-toCr   = (cr - ltp) / ltp * 100
+above  = na(fr) ? na : (ltp - fr) / fr * 100
+toCr   = na(cr) ? na : (cr - ltp) / ltp * 100
 
-// BDP scanner rule: period high cleared the first CB above BDP and price is above the 0.618 CB
-float cbAbove = na
-float cbAboveRatio = na
-if not na(bdp) and not na(A)
-    for c = 0 to 7
-        cb = cellOuter(A, R, fRatio, isDaily, 1, tick, c)
-        if cb > bdp and (na(cbAbove) or cb < cbAbove)
-            cbAbove := cb
-            cbAboveRatio := lad(c + 1, fRatio)
-gate618    = na(A) ? na : cellOuter(A, R, fRatio, isDaily, 1, tick, 3)
-bdpCrossed = not na(cbAbove) and not na(gate618) and pHigh > cbAbove and ltp > gate618
+// ---- CR and SL lines only ----
+newPeriod = timeframe.change(tfStr)
+sameTf    = timeframe.in_seconds() >= timeframe.in_seconds(tfStr)
+cut       = newPeriod and not sameTf
+plot(sameTf or cut ? na : cr, "CR", color=cTeal, linewidth=2, style=plot.style_linebr)
+plot(sameTf or cut ? na : sl, "SL", color=cRed,  linewidth=2, style=plot.style_linebr)
+plot(sameTf ? cr : na, "CR (step)", color=cTeal, linewidth=2, style=plot.style_stepline)
+plot(sameTf ? sl : na, "SL (step)", color=cRed,  linewidth=2, style=plot.style_stepline)
 
-// status
-string stTxt = "Not listed - below FR"
-color  stCol = cMuted
-if failed
-    stTxt := "CR failed"
-    stCol := cRed
-else if reached
-    stTxt := "Sea green - CR reached"
-    stCol := cTeal
-else if purple
-    stTxt := "Purple - CB crossed"
-    stCol := cPurple
-else if listed
-    stTxt := "White - above FR"
-    stCol := cInk
+var label crTag = na
+var label slTag = na
+if barstate.islast
+    label.delete(crTag)
+    label.delete(slTag)
+    if showTags and not na(cr)
+        crTag := label.new(bar_index + 2, cr, "CR " + str.tostring(cr, "#,##0.00"), style=label.style_label_left, color=color.new(cTeal, 85), textcolor=cTeal, size=size.small)
+    if showTags and not na(sl)
+        slTag := label.new(bar_index + 2, sl, "SL " + str.tostring(sl, "#,##0.00"), style=label.style_label_left, color=color.new(cRed, 85), textcolor=cRed, size=size.small)
 
-// -- Formatting ---------------------------------------------------------------
+// ---- Scanner Pro card (same fields as the app) ----
 px(v) =>
     na(v) ? "-" : str.tostring(v, "#,##0.00")
-pc(v) =>
-    na(v) ? "-" : str.tostring(v, "+0.00;-0.00") + "%"
 
-// -- Scanner Pro panel --------------------------------------------------------
-var table sumT = table.new(posOf(sumPos), 2, 18, bgcolor=color.white, border_color=#eaecf0, border_width=1, frame_color=#d0d5dd, frame_width=1)
+string badge = "below FR"
+color  tone  = cMuted
+color  crCol = cInk
+if failed
+    badge := "CR failed"
+    tone  := cRed
+    crCol := cRed
+else if reached
+    badge := "CR reached"
+    tone  := cTeal
+    crCol := cTeal
+else if purple
+    badge := "CR triggered"
+    tone  := cPurple
+    crCol := cPurple
+else if ltp > fr
+    badge := "above FR"
+    tone  := cInk
 
-row(t, r, k, v, vc) =>
-    table.cell(t, 0, r, k, text_color=cMuted, text_size=tsz, text_halign=text.align_left)
-    table.cell(t, 1, r, v, text_color=vc, text_size=tsz, text_halign=text.align_right)
+string toCrTxt = "-"
+color  toCrCol = cMuted
+if reached or (not na(toCr) and toCr <= 0)
+    toCrTxt := "0%"
+    toCrCol := cTeal
+else if not na(toCr)
+    toCrTxt := str.tostring(toCr, "0.00") + "%"
+    toCrCol := cInk
 
-if showSum and barstate.islast
-    table.clear(sumT, 0, 0, 1, 17)
-    table.cell(sumT, 0, 0, "Scanner Pro - " + tfSel, text_color=cInk, bgcolor=cHead, text_size=tsz, text_halign=text.align_left)
-    table.cell(sumT, 1, 0, syminfo.ticker, text_color=cInk, bgcolor=cHead, text_size=tsz, text_halign=text.align_right)
-    table.cell(sumT, 0, 1, stTxt, text_color=stCol, bgcolor=color.new(stCol, 88), text_size=tsz)
-    table.merge_cells(sumT, 0, 1, 1, 1)
-    if na(pC)
-        table.cell(sumT, 0, 2, "Not enough history for " + tfSel, text_color=cMuted, text_size=tsz)
-        table.merge_cells(sumT, 0, 2, 1, 2)
-    else
-        row(sumT, 2,  "Price",            px(ltp), cInk)
-        row(sumT, 3,  "FR",               px(fr), cInk)
-        row(sumT, 4,  "Price vs FR",      pc(pctFr), pctFr >= 0 ? cGreen : cRed)
-        row(sumT, 5,  "CR",               px(cr), cTeal)
-        row(sumT, 6,  "To CR",            pc(toCr), cMuted)
-        row(sumT, 7,  crossed ? "TP - CB that turned purple" : "TP - next CB", px(tp), cPurple)
-        row(sumT, 8,  "SL - support",     px(sl), cRed)
-        row(sumT, 9,  "Red ratio column", na(col) ? "below 1st UP" : str.tostring(lad(col + 1, fRatio), "0.000"), cRed)
-        row(sumT, 10, "Range (R)",        px(R), cInk)
-        row(sumT, 11, "Anchor - prev close", px(A), cInk)
-        row(sumT, 12, "Period low - high", px(pLow) + " - " + px(pHigh), cInk)
-        row(sumT, 13, "BDP",              px(bdp), cBlue)
-        row(sumT, 14, "WDP",              px(wdp), cOrange)
-        row(sumT, 15, "CB above BDP",     na(cbAbove) ? "-" : px(cbAbove) + " (" + str.tostring(cbAboveRatio, "0.000") + ")", cBlue)
-        row(sumT, 16, "0.618 CB",         px(gate618), cGold)
-        row(sumT, 17, "BDP crossed",      bdpCrossed ? "Yes" : "No", bdpCrossed ? cBlue : cMuted)
+var table card = table.new(tblPosition, 2, 11, bgcolor=color.white, border_color=cLine, border_width=1, frame_color=tone, frame_width=2)
 
-// -- Level grid table (the app's 8-column sheet) ------------------------------
-var table grid = table.new(posOf(gridPos), 9, 7, bgcolor=color.white, border_color=#eaecf0, border_width=1, frame_color=#d0d5dd, frame_width=1)
-
-if showGrid and barstate.islast and not na(pC)
-    table.clear(grid, 0, 0, 8, 6)
-    table.cell(grid, 0, 0, tfSel, text_color=cInk, bgcolor=cHead, text_size=tsz)
-    table.cell(grid, 0, 1, "CB",      text_color=cMuted, text_size=tsz, text_halign=text.align_left)
-    table.cell(grid, 0, 2, "UP",      text_color=cGreen, text_size=tsz, text_halign=text.align_left)
-    table.cell(grid, 0, 3, "Support", text_color=cMuted, text_size=tsz, text_halign=text.align_left)
-    table.cell(grid, 0, 4, "Support", text_color=cMuted, text_size=tsz, text_halign=text.align_left)
-    table.cell(grid, 0, 5, "DN",      text_color=cRed,   text_size=tsz, text_halign=text.align_left)
-    table.cell(grid, 0, 6, "CB",      text_color=cMuted, text_size=tsz, text_halign=text.align_left)
-    for c = 0 to 7
-        red = not na(col) and c == col
-        hc  = red ? cRed : cInk
-        hb  = red ? color.new(cRed, 85) : cHead
-        table.cell(grid, c + 1, 0, str.tostring(lad(c + 1, fRatio), "0.000"), text_color=hc, bgcolor=hb, text_size=tsz)
-        table.cell(grid, c + 1, 1, px(cellOuter(A, R, fRatio, isDaily, 1, tick, c)),  text_color=cInk,   bgcolor=red ? color.new(cRed, 94) : na, text_size=tsz)
-        table.cell(grid, c + 1, 2, px(cellMain(A, R, fRatio, 1, tick, c)),            text_color=cGreen, bgcolor=red ? color.new(cRed, 94) : na, text_size=tsz)
-        table.cell(grid, c + 1, 3, px(cellInner(A, R, fRatio, isDaily, 1, tick, c)),  text_color=cMuted, bgcolor=red ? color.new(cRed, 94) : na, text_size=tsz)
-        table.cell(grid, c + 1, 4, px(cellInner(A, R, fRatio, isDaily, -1, tick, c)), text_color=cMuted, text_size=tsz)
-        table.cell(grid, c + 1, 5, px(cellMain(A, R, fRatio, -1, tick, c)),           text_color=cRed,   text_size=tsz)
-        table.cell(grid, c + 1, 6, px(cellOuter(A, R, fRatio, isDaily, -1, tick, c)), text_color=cInk,   text_size=tsz)
-
-// -- Lines on the chart -------------------------------------------------------
-var array<line>  lns = array.new<line>()
-var array<label> lbs = array.new<label>()
-
-drawLevel(p, c, name, st) =>
-    if not na(p)
-        array.push(lns, line.new(bar_index - 40, p, bar_index, p, color=c, width=1, style=st, extend=extend.right))
-        array.push(lbs, label.new(bar_index + 3, p, name + "  " + str.tostring(p, "#,##0.00"), style=label.style_label_left, color=color.new(c, 85), textcolor=c, size=tsz))
+kv(r, k, v, vc) =>
+    table.cell(card, 0, r, k, text_color=cMuted, text_size=tsz, text_halign=text.align_left)
+    table.cell(card, 1, r, v, text_color=vc, text_size=tsz, text_halign=text.align_right)
 
 if barstate.islast
-    for l in lns
-        line.delete(l)
-    for b in lbs
-        label.delete(b)
-    array.clear(lns)
-    array.clear(lbs)
-    if not na(pC)
-        if showLines
-            drawLevel(fr, cInk,    "FR", line.style_solid)
-            drawLevel(cr, cTeal,   "CR", line.style_solid)
-            drawLevel(tp, cPurple, "TP", line.style_dashed)
-            drawLevel(sl, cRed,    "SL", line.style_dashed)
-        if showBW
-            drawLevel(bdp, cBlue,   "BDP", line.style_dotted)
-            drawLevel(wdp, cOrange, "WDP", line.style_dotted)
+    table.clear(card, 0, 0, 1, 10)
+    table.set_frame_color(card, tone)
+    table.cell(card, 0, 0, syminfo.ticker, text_color=cInk, bgcolor=cHead, text_size=tsz, text_halign=text.align_left)
+    table.cell(card, 1, 0, badge, text_color=failed or reached or purple ? color.white : tone, bgcolor=failed or reached or purple ? tone : color.new(tone, 88), text_size=tsz)
+    table.cell(card, 0, 1, syminfo.description, text_color=cMuted, text_size=size.small, text_halign=text.align_left)
+    table.merge_cells(card, 0, 1, 1, 1)
+    if na(pC)
+        table.cell(card, 0, 2, "Not enough history for " + tfSel, text_color=cMuted, text_size=tsz)
+        table.merge_cells(card, 0, 2, 1, 2)
+    else
+        kv(2, "Price", px(ltp), cInk)
+        kv(3, "FR", px(fr), cInk)
+        kv(4, "Above", str.tostring(above, "+0.00;-0.00") + "%", above >= 0 ? cGreen : cRed)
+        kv(5, "CR", px(cr), crCol)
+        kv(6, "To CR", toCrTxt, toCrCol)
+        kv(7, "TP", px(tp), cPurple)
+        kv(8, "SL", px(sl), cRed)
+        table.cell(card, 0, 9, "higher CB " + px(cbLive) + " - " + tfSel, text_color=cMuted, text_size=size.small, text_halign=text.align_left)
+        table.merge_cells(card, 0, 9, 1, 9)
 
-// values for alerts / the data window
-plot(fr, "FR", color=color.new(cInk, 100), display=display.data_window)
-plot(cr, "CR", color=color.new(cTeal, 100), display=display.data_window)
-plot(tp, "TP", color=color.new(cPurple, 100), display=display.data_window)
-plot(sl, "SL", color=color.new(cRed, 100), display=display.data_window)
-
-alertcondition(ta.crossover(close, fr), "Price crossed above FR", "{{ticker}} crossed above FR")
-alertcondition(ta.crossover(close, cr), "Price reached CR", "{{ticker}} reached CR")
-alertcondition(ta.crossover(close, tp), "Price crossed TP / CB", "{{ticker}} crossed the TP CB")
-alertcondition(ta.crossunder(close, sl), "Price fell below SL", "{{ticker}} fell below SL")
+alertcondition(ta.crossover(high, cr), "CR reached", "{{ticker}} reached CR")
+alertcondition(ta.crossunder(low, sl), "SL broken", "{{ticker}} broke below SL")
