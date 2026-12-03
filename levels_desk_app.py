@@ -3030,11 +3030,10 @@ else bootLoupe();
                 desk.set_visibility(which is None)
             if not which:
                 return
-            if which == 'ath':
-                paint_ath()
-                return
-            if which == 'hs':
-                paint_hs()
+            if which in ('ath', 'hs'):
+                paint = widgets.get(f'paint_{which}')
+                if paint is not None:
+                    paint()
                 return
             show_filter(which)
             if scan['busy'] or sbscan['busy'] or bdpscan['busy'] or scan['quoting']:
@@ -3218,6 +3217,7 @@ else bootLoupe();
                 widgets['ath_body'] = ui.html('').classes('scanbody')
                 paint_ath()
                 widgets['ath_body'].on('click', pick_stock, js_handler='(e) => { const n = e.target && e.target.closest ? e.target.closest("[data-sym]") : null; if (n) emit(n.getAttribute("data-sym")); }')
+            widgets['paint_ath'] = paint_ath
             panel.set_visibility(False)
             hsscan = DESK_SCAN.setdefault('hs', {'tf': 'daily', 'rows': {}, 'at': {}, 'sel': None})
             hsstate = {'busy': False}
@@ -3248,6 +3248,7 @@ else bootLoupe();
                     hs_hide_chart()
                 body.set_content(hs_scanner_html(rows, hs_tf_name(), len(scan['frames']), hsscan.get('sel')))
                 widgets['hs_status'].set_text(f"{hs_tf_name()} · {len(rows)} patterns · {hsscan['at'].get(hsscan['tf'], '')}")
+            widgets['paint_hs'] = paint_hs
             def hs_select(e):
                 sym = e.args[0] if isinstance(e.args, (list, tuple)) and e.args else e.args
                 hs_show(sym, scroll=True)
@@ -3531,7 +3532,15 @@ else bootLoupe();
                                 widgets['adr'] = ui.html('')
                 ui.html('<div class=\"legend foot\"><span title=\"the two cells nearest to the live price\"><i style=\"background:var(--hl)\"></i>nearest level below / above price</span><span title=\"grid cell closest to the BDP and to the WDP value\"><i style=\"background:#fff;box-shadow:inset 0 0 0 1.5px #101828\"></i>cell nearest to BDP / WDP</span><span title=\"BDP = previous High − 38.2% of range; highest of the last 2 periods\"><i style=\"background:var(--bdp)\"></i>BDP = High − 38.2% range</span><span title=\"WDP = previous Low + 38.2% of range; lowest of the last 2 periods\"><i style=\"background:var(--wdp)\"></i>WDP = Low + 38.2% range</span></div>').classes('w-full band')
         if DESK_SCAN.get('view') in ('scan', 'bdp', 'sb', 'ath', 'hs'):
-            show_view(DESK_SCAN['view'])
+            try:  # a remembered view must never stop the page from loading
+                show_view(DESK_SCAN['view'])
+            except Exception as exc:
+                print(f'[view] could not reopen {DESK_SCAN.get("view")!r}, showing Overview: {exc!r}', flush=True)
+                DESK_SCAN['view'] = None
+                try:
+                    show_view(None)
+                except Exception:
+                    pass
         apply_theme()
         def paint_clocks():
             now = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30)))
