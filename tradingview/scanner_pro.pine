@@ -18,7 +18,7 @@ showCard  = input.bool(true, "Scanner Pro card", group="Tables", inline="card")
 cardPos   = input.string("Top right", "", options=["Top right", "Middle right", "Bottom right", "Top left", "Middle left", "Bottom left"], group="Tables", inline="card")
 showGrid  = input.bool(false, "Level grid (app table)", group="Tables", inline="grid")
 gridPos   = input.string("Bottom right", "", options=["Top right", "Middle right", "Bottom right", "Top left", "Middle left", "Bottom left", "Bottom center"], group="Tables", inline="grid")
-txtSize   = input.string("Small", "Text size", options=["Tiny", "Small", "Normal", "Large"], group="Tables")
+txtSize   = input.string("Large", "Text size", options=["Small", "Normal", "Large", "Huge"], group="Tables")
 lineScope = input.string("Current period", "CR / SL lines", options=["Current period", "Full history", "Off"], group="Chart")
 showTags  = input.bool(true, "Name tags at the line end", group="Chart")
 themeSel  = input.string("Auto", "Colours", options=["Auto", "Light", "Dark"], group="Chart")
@@ -72,10 +72,16 @@ posOf(s) =>
         "Bottom left"   => position.bottom_left
         => position.bottom_center
 tsz = switch txtSize
-    "Tiny"   => size.tiny
+    "Small"  => size.small
     "Normal" => size.normal
-    "Large"  => size.large
-    => size.small
+    "Huge"   => size.huge
+    => size.large
+// one step smaller, for labels and footers
+tszSub = switch txtSize
+    "Small"  => size.small
+    "Normal" => size.small
+    "Huge"   => size.large
+    => size.normal
 isDaily = tfSel == "Daily"
 fRatio  = isDaily ? 0.118 : 0.146
 tick    = tickIn
@@ -273,9 +279,9 @@ if barstate.islast
             slLn := line.new(x0, sl, bar_index, sl, color=cDn, width=2, style=line.style_dashed, extend=extend.right)
     if showTags and lineScope != "Off"
         if not na(cr)
-            crTag := label.new(bar_index + 3, cr, "CR", style=label.style_label_left, color=crCol, textcolor=reached ? #111111 : color.white, size=size.small)
+            crTag := label.new(bar_index + 3, cr, "CR", style=label.style_label_left, color=crCol, textcolor=reached ? #111111 : color.white, size=size.normal)
         if not na(sl)
-            slTag := label.new(bar_index + 3, sl, "SL", style=label.style_label_left, color=cDn, textcolor=color.white, size=size.small)
+            slTag := label.new(bar_index + 3, sl, "SL", style=label.style_label_left, color=cDn, textcolor=color.white, size=size.normal)
 
 fmt(v) =>
     na(v) ? "-" : str.tostring(v, "#,##0.00")
@@ -305,7 +311,7 @@ if barstate.islast
             kv(5, "To CR", reached or toCr <= 0 ? "0%" : str.tostring(toCr, "0.00") + "%", cInk, cPanel)
             kv(6, "TP", fmt(tp), crTx, crBg)
             kv(7, "SL", fmt(sl), cDn, cPanel)
-            table.cell(card, 0, 8, "higher CB " + fmt(cbLive) + " - " + tfSel, text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+            table.cell(card, 0, 8, "higher CB " + fmt(cbLive) + " - " + tfSel, text_color=cMute, text_size=tszSub, text_halign=text.align_left)
             table.merge_cells(card, 0, 8, 1, 8)
 
 // ---- the app level grid (optional) ----
@@ -365,13 +371,13 @@ if barstate.islast and showGrid
         // stats line: Anchor, Range, FR, CR, High, Low, TP
         crBg  = reached ? cCrHit : cPanel
         crTx  = reached ? #111111 : crossed ? cHot : cInk
-        table.cell(lv, 0, 1, "ANCHOR", text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
-        table.cell(lv, 1, 1, "RANGE",  text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
-        table.cell(lv, 2, 1, "FR",     text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
-        table.cell(lv, 3, 1, "CR",     text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
-        table.cell(lv, 4, 1, "HIGH",   text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
-        table.cell(lv, 5, 1, "LOW",    text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
-        table.cell(lv, 6, 1, "TP",     text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.cell(lv, 0, 1, "ANCHOR", text_color=cMute, text_size=tszSub, text_halign=text.align_left)
+        table.cell(lv, 1, 1, "RANGE",  text_color=cMute, text_size=tszSub, text_halign=text.align_left)
+        table.cell(lv, 2, 1, "FR",     text_color=cMute, text_size=tszSub, text_halign=text.align_left)
+        table.cell(lv, 3, 1, "CR",     text_color=cMute, text_size=tszSub, text_halign=text.align_left)
+        table.cell(lv, 4, 1, "HIGH",   text_color=cMute, text_size=tszSub, text_halign=text.align_left)
+        table.cell(lv, 5, 1, "LOW",    text_color=cMute, text_size=tszSub, text_halign=text.align_left)
+        table.cell(lv, 6, 1, "TP",     text_color=cMute, text_size=tszSub, text_halign=text.align_left)
         table.merge_cells(lv, 7, 1, 8, 1)
         table.cell(lv, 0, 2, fmt(A),  text_color=cInk, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
         table.cell(lv, 1, 2, fmt(R),  text_color=cInk, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
@@ -386,9 +392,9 @@ if barstate.islast and showGrid
         sd = str.format_time(pStart, "yyyy-MM-dd", syminfo.timezone)
         ed = str.format_time(pEnd, "yyyy-MM-dd", syminfo.timezone)
         period = sd == ed ? sd : sd + " to " + ed
-        table.cell(lv, 0, 3, "TIMEFRAME", text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.cell(lv, 0, 3, "TIMEFRAME", text_color=cMute, text_size=tszSub, text_halign=text.align_left)
         table.merge_cells(lv, 0, 3, 4, 3)
-        table.cell(lv, 5, 3, "STOP LOSS", text_color=cMute, text_size=size.tiny, text_halign=text.align_left)
+        table.cell(lv, 5, 3, "STOP LOSS", text_color=cMute, text_size=tszSub, text_halign=text.align_left)
         table.merge_cells(lv, 5, 3, 8, 3)
         table.cell(lv, 0, 4, period, text_color=cInk, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
         table.merge_cells(lv, 0, 4, 4, 4)
