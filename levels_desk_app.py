@@ -779,19 +779,34 @@ class DataSource:
                 return trigger
             running = end_high
         return None
+    def _ds_col_for_high(self, L: TFLevels, high: float) -> int | None:
+        """Column of the DS under FRdwn when the period high so far is `high` (same rule as _ds_for_high)."""
+        tick = self.ins.tick if self.ins is not None else TICK_DEFAULT
+        frd = r05(high - L.rng, tick)
+        dns = [d[1] for d in L.dn]
+        for i, hi in enumerate(dns):
+            lo = dns[i + 1] if i + 1 < len(dns) else None
+            if frd <= hi and (lo is None or frd > lo):
+                return i + 1 if lo is not None else i
+        return None
     def tp_dn_live(self, L: TFLevels | None) -> float | None:
         """TPdwn: the DS that turned CRdwn purple once crossed, otherwise the live DS under FRdwn
-        (the DS of the lower Down level FRdwn sits above). When FRdwn is still above the first Down
-        level, the first Down's DS is the next one below FRdwn. Mirror of tp_live."""
-        if L is None:
+        (the DS below the next Down level past FRdwn). When FRdwn is still above the first Down level,
+        the first column's DS. If that lands on the 1st or 2nd DS cell, the 3rd DS cell (0.382 column)
+        is used instead. Mirror of tp_live."""
+        if L is None or not L.dn:
             return None
         if self.cr_dn_crossed(L):
             return self.cr_dn_trigger_price(L)
+        if self.full_range_dn(L) is None:
+            return None
         high = self.period_high(L.key)
-        t = self._ds_for_high(L, high) if high is not None else None
-        if t is None and L.dn and self.full_range_dn(L) is not None:
-            t = L.dn[0][0]
-        return t
+        col = self._ds_col_for_high(L, high) if high is not None else None
+        if col is None:
+            col = 0
+        if col < 2 and len(L.dn) > 2:
+            col = 2
+        return L.dn[col][0]
     def cr_dn_reached(self, L: TFLevels | None) -> bool:
         """True once price has traded at or below the CRdwn in force at that moment. Mirror of cr_reached."""
         if L is None:
@@ -2500,7 +2515,7 @@ def main_ui():
                     cr_formula = f'FR {fmt(fr)} + 50% of range {fmt(D.rng)}'
                     frd_formula = f'Day high {fmt(src.period_high("daily"))} − range {fmt(D.rng)}'
                     crd_formula = f'FRdwn {fmt(frd)} − 50% of range {fmt(D.rng)}. Turns purple once price trades below the DS under FRdwn, when that DS is lower than the 0.382 DS'
-                widgets['tiles'].set_content('' if not ins else '<div class=\"kv\">' + cell('Prev close', fmt(src.prev_close)) + cell('Prev high', fmt(D.high) if D else '—') + cell('Prev low', fmt(D.low) if D else '—') + cell('Prev range', fmt(D.rng) if D else '—') + cell('FR', fmt(fr), 'fr', fr_formula) + cell('CR', fmt(src.compulsory_range(D)), 'crhit' if src.cr_reached(D) else ('cr' if src.cr_crossed(D) else 'crw'), cr_formula) + cell('FRdwn', fmt(frd), 'frd', frd_formula) + cell('CRdwn', fmt(src.compulsory_range_dn(D)), 'crhit' if src.cr_dn_reached(D) else ('cr' if src.cr_dn_crossed(D) else 'crw'), crd_formula) + cell('TPdwn', fmt(src.tp_dn_live(D)), 'crhit' if src.cr_dn_reached(D) else ('cr' if src.cr_dn_crossed(D) else 'crw'), 'The DS whose cross turned CRdwn purple' if src.cr_dn_crossed(D) else 'Live DS under FRdwn: the DS below the next Down level past FRdwn') + cell('Day low', fmt(src.today_low)) + cell('Day high', fmt(src.today_high)) + cell('ADR 5 / 10', adr_txt) + cell('Day BDP', fmt(D.bdp) if D else '—', 'bd', 'Highest of the last 2 periods: high − 38.2% of that range') + cell('Day WDP', fmt(D.wdp) if D else '—', 'wd', 'Lowest of the last 2 periods: low + 38.2% of that range') + '</div>')
+                widgets['tiles'].set_content('' if not ins else '<div class=\"kv\">' + cell('Prev close', fmt(src.prev_close)) + cell('Prev high', fmt(D.high) if D else '—') + cell('Prev low', fmt(D.low) if D else '—') + cell('Prev range', fmt(D.rng) if D else '—') + cell('FR', fmt(fr), 'fr', fr_formula) + cell('CR', fmt(src.compulsory_range(D)), 'crhit' if src.cr_reached(D) else ('cr' if src.cr_crossed(D) else 'crw'), cr_formula) + cell('FRdwn', fmt(frd), 'frd', frd_formula) + cell('CRdwn', fmt(src.compulsory_range_dn(D)), 'crhit' if src.cr_dn_reached(D) else ('cr' if src.cr_dn_crossed(D) else 'crw'), crd_formula) + cell('TPdwn', fmt(src.tp_dn_live(D)), 'crhit' if src.cr_dn_reached(D) else ('cr' if src.cr_dn_crossed(D) else 'crw'), 'The DS whose cross turned CRdwn purple' if src.cr_dn_crossed(D) else 'Live DS under FRdwn: the DS below the next Down level past FRdwn; the 0.382 DS when that would be the 1st or 2nd DS cell') + cell('Day low', fmt(src.today_low)) + cell('Day high', fmt(src.today_high)) + cell('ADR 5 / 10', adr_txt) + cell('Day BDP', fmt(D.bdp) if D else '—', 'bd', 'Highest of the last 2 periods: high − 38.2% of that range') + cell('Day WDP', fmt(D.wdp) if D else '—', 'wd', 'Lowest of the last 2 periods: low + 38.2% of that range') + '</div>')
                 if 'brandsub' in widgets and src.error:
                         widgets['brandsub'].set_text(widgets['brandsub'].text + f'  ·  ⚠ {src.error}')
                 for key, _ in TFS:
@@ -2535,7 +2550,7 @@ def main_ui():
                                 tip = f' data-formula="{formula.replace(chr(34), "&quot;")}"' if formula else ''
                                 return f'<span{kind}><i>{label}</i><b class="num {cls} mag"{tip}>{value}</b></span>'
                             fr_now = src.full_range(L)
-                            widgets[key]['meta'].set_content('<div class="meta">' + stat('Anchor', fmt(L.anchor)) + stat('Range', fmt(L.rng)) + stat('FR', fmt(fr_now), 'fr', f'{low_name} low {fmt(p_low)} + range {fmt(L.rng)}') + stat('CR', fmt(src.compulsory_range(L)), 'crhit' if src.cr_reached(L) else ('cr' if src.cr_crossed(L) else 'crw'), f'{cr_where}. CR = FR {fmt(fr_now)} + 50% of range {fmt(L.rng)}') + stat('FRdwn', fmt(src.full_range_dn(L)), 'frd', f'{low_name} high {fmt(src.period_high(key))} − range {fmt(L.rng)}') + stat('CRdwn', fmt(src.compulsory_range_dn(L)), 'crhit' if src.cr_dn_reached(L) else ('cr' if src.cr_dn_crossed(L) else 'crw'), f'CRdwn = FRdwn {fmt(src.full_range_dn(L))} − 50% of range {fmt(L.rng)}. Purple once price trades below the DS under FRdwn, when that DS is lower than the 0.382 DS ({fmt(L.dn[2][0])})') + stat('TPdwn', fmt(src.tp_dn_live(L)), 'crhit' if src.cr_dn_reached(L) else ('cr' if src.cr_dn_crossed(L) else ''), 'The DS whose cross turned CRdwn purple' if src.cr_dn_crossed(L) else 'Live DS under FRdwn: the DS below the next Down level past FRdwn') + stat('High', fmt(L.high)) + stat('Low', fmt(L.low)) + stat('TP', fmt(src.tp_live(L)), 'crhit' if src.cr_reached(L) else ('cr' if src.cr_crossed(L) else ''), 'The higher CB whose cross turned CR purple' if src.cr_crossed(L) else 'Live higher CB: turns purple once price trades above it (when above the 3rd CB cell)') + '<span class="wide slrow">' + stat('Timeframe', period) + (lambda sl, hit: f'<span class="sl{" slhit" if hit else ""}"><i>Stop loss</i><b class="num mag" data-formula="Support in the column FR sits in (below FR)">{fmt(sl)}</b></span>')(L.up[br[0]][2] if br is not None else None, br is not None and src.cr_crossed(L)) + '</span></div>')
+                            widgets[key]['meta'].set_content('<div class="meta">' + stat('Anchor', fmt(L.anchor)) + stat('Range', fmt(L.rng)) + stat('FR', fmt(fr_now), 'fr', f'{low_name} low {fmt(p_low)} + range {fmt(L.rng)}') + stat('CR', fmt(src.compulsory_range(L)), 'crhit' if src.cr_reached(L) else ('cr' if src.cr_crossed(L) else 'crw'), f'{cr_where}. CR = FR {fmt(fr_now)} + 50% of range {fmt(L.rng)}') + stat('FRdwn', fmt(src.full_range_dn(L)), 'frd', f'{low_name} high {fmt(src.period_high(key))} − range {fmt(L.rng)}') + stat('CRdwn', fmt(src.compulsory_range_dn(L)), 'crhit' if src.cr_dn_reached(L) else ('cr' if src.cr_dn_crossed(L) else 'crw'), f'CRdwn = FRdwn {fmt(src.full_range_dn(L))} − 50% of range {fmt(L.rng)}. Purple once price trades below the DS under FRdwn, when that DS is lower than the 0.382 DS ({fmt(L.dn[2][0])})') + stat('TPdwn', fmt(src.tp_dn_live(L)), 'crhit' if src.cr_dn_reached(L) else ('cr' if src.cr_dn_crossed(L) else ''), 'The DS whose cross turned CRdwn purple' if src.cr_dn_crossed(L) else 'Live DS under FRdwn: the DS below the next Down level past FRdwn; the 0.382 DS when that would be the 1st or 2nd DS cell') + stat('High', fmt(L.high)) + stat('Low', fmt(L.low)) + stat('TP', fmt(src.tp_live(L)), 'crhit' if src.cr_reached(L) else ('cr' if src.cr_crossed(L) else ''), 'The higher CB whose cross turned CR purple' if src.cr_crossed(L) else 'Live higher CB: turns purple once price trades above it (when above the 3rd CB cell)') + '<span class="wide slrow">' + stat('Timeframe', period) + (lambda sl, hit: f'<span class="sl{" slhit" if hit else ""}"><i>Stop loss</i><b class="num mag" data-formula="Support in the column FR sits in (below FR)">{fmt(sl)}</b></span>')(L.up[br[0]][2] if br is not None else None, br is not None and src.cr_crossed(L)) + '</span></div>')
                             red = br[0] if br is not None and src.cr_crossed(L) else None
                             widgets[key]['table'].set_content(table_html(L, ltp, red))
                 a = state['adr']
