@@ -1774,7 +1774,7 @@ import hmac as _hmac
 import secrets as _secrets
 import threading as _threading
 from fastapi import Request as _Request  # module level so FastAPI can resolve the type hint
-AUTH_SERVER = _os.environ.get('AUTH_SERVER', 'https://scanner-pro-developer-production.up.railway.app').rstrip('/')
+AUTH_SERVER = _os.environ.get('AUTH_SERVER', 'https://scannerpro.up.railway.app').rstrip('/')
 ADMIN_NAME = 'Vishal Gala'
 OTP_VALID_HOURS = 24
 # Name + password login with admin approval. Off until the server has ADMIN_PASSWORD and ADMIN_TOTP_SECRET
