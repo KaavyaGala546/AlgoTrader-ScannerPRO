@@ -218,8 +218,9 @@ tp     = crossed ? trigFirst : na(cbLive) and not na(pC) ? cellOuter(A, R, fRati
 sl     = na(col) ? na : cellInner(A, R, fRatio, isDaily, 1, tick, col)
 failed = failedRaw and not reached
 purple = crossed and not reached and not failed
-above  = na(fr) ? na : (ltp - fr) / fr * 100
-toCr   = na(cr) ? na : (cr - ltp) / ltp * 100
+// CB: the CB that activated the stock, else the live higher CB above FR
+cb     = tp
+toCb   = na(cb) ? na : (cb - ltp) / ltp * 100
 
 // status, same names and colours as the app's Scanner Pro cards
 string badge = "below FR"
@@ -254,13 +255,15 @@ newPeriod = timeframe.change(tfStr)
 sameTf    = timeframe.in_seconds() >= timeframe.in_seconds(tfStr)
 cut       = newPeriod and not sameTf
 hist      = lineScope == "Full history"
-plot(hist and not sameTf and not cut ? cr : na, "CR", color=cDone, linewidth=lineW, style=plot.style_linebr, display=display.pane)
-plot(hist and not sameTf and not cut ? sl : na, "SL", color=cDn,   linewidth=lineW, style=plot.style_linebr, display=display.pane)
-plot(hist and sameTf ? cr : na, "CR (step)", color=cDone, linewidth=lineW, style=plot.style_stepline, display=display.pane)
-plot(hist and sameTf ? sl : na, "SL (step)", color=cDn,   linewidth=lineW, style=plot.style_stepline, display=display.pane)
+// lines appear only once the stock is activated: price has traded above the higher CB (CR turns purple)
+act       = crossed
+plot(act and hist and not sameTf and not cut ? cr : na, "CR", color=cDone, linewidth=lineW, style=plot.style_linebr, display=display.pane)
+plot(act and hist and not sameTf and not cut ? sl : na, "SL", color=cDn,   linewidth=lineW, style=plot.style_linebr, display=display.pane)
+plot(act and hist and sameTf ? cr : na, "CR (step)", color=cDone, linewidth=lineW, style=plot.style_stepline, display=display.pane)
+plot(act and hist and sameTf ? sl : na, "SL (step)", color=cDn,   linewidth=lineW, style=plot.style_stepline, display=display.pane)
 // values on the right price scale, like TradingView's own price line
-plot(lineScope != "Off" ? cr : na, "CR value", color=crCol, display=display.price_scale)
-plot(lineScope != "Off" ? sl : na, "SL value", color=cDn,   display=display.price_scale)
+plot(act and lineScope != "Off" ? cr : na, "CR value", color=crCol, display=display.price_scale)
+plot(act and lineScope != "Off" ? sl : na, "SL value", color=cDn,   display=display.price_scale)
 
 // current period: one clean line each, from where this period started
 var int periodBar = na
@@ -276,12 +279,12 @@ if barstate.islast
     label.delete(crTag)
     label.delete(slTag)
     x0 = sameTf ? bar_index - 1 : (na(periodBar) ? bar_index - 20 : periodBar)
-    if lineScope == "Current period"
+    if act and lineScope == "Current period"
         if not na(cr)
             crLn := line.new(x0, cr, bar_index, cr, color=crCol, width=lineW, extend=extend.right)
         if not na(sl)
             slLn := line.new(x0, sl, bar_index, sl, color=cDn, width=lineW, extend=extend.right)
-    if showTags and lineScope != "Off"
+    if act and showTags and lineScope != "Off"
         if not na(cr)
             crTag := label.new(bar_index + 3, cr, "CR  " + fmt(cr), style=label.style_label_left, color=crCol, textcolor=reached ? #111111 : color.white, size=size.normal)
         if not na(sl)
@@ -308,12 +311,13 @@ if barstate.islast
             crBg = reached ? cCrHit : cPanel
             kv(1, "Price", fmt(ltp), cInk, cPanel)
             kv(2, "FR", fmt(fr), cFr, cPanel)
-            kv(3, "Above", str.tostring(above, "+0.00;-0.00") + "%", above >= 0 ? cFr : cDn, cPanel)
-            kv(4, "CR", fmt(cr), crTx, crBg)
-            kv(5, "To CR", reached or toCr <= 0 ? "0%" : str.tostring(toCr, "0.00") + "%", cInk, cPanel)
+            kv(3, "CR", fmt(cr), crTx, crBg)
+            // CB section: the higher CB; once price trades above it the stock is activated
+            kv(4, "CB", fmt(cb), crossed ? cHot : cInk, cPanel)
+            kv(5, "CB status", crossed ? "reached" : na(toCb) ? "-" : str.tostring(toCb, "0.00") + "% away", crossed ? cHotInk : cInk, crossed ? cHot : cPanel)
             kv(6, "TP", fmt(tp), crTx, crBg)
             kv(7, "SL", na(sl) ? "none - FR below 1st UP" : fmt(sl), na(sl) ? cMute : cDn, cPanel)
-            table.cell(card, 0, 8, "higher CB " + fmt(cbLive) + " - " + tfSel, text_color=cMute, text_size=tszSub, text_halign=text.align_left)
+            table.cell(card, 0, 8, crossed ? "CR / SL lines on - " + tfSel : "lines show once CB is reached - " + tfSel, text_color=cMute, text_size=tszSub, text_halign=text.align_left)
             table.merge_cells(card, 0, 8, 1, 8)
 
 // ---- the app level grid (optional) ----
