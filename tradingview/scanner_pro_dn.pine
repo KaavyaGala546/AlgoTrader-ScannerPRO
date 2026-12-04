@@ -1,0 +1,294 @@
+//@version=6
+// Scanner Pro Dwn (CRdwn/FRdwn) for TradingView - downside mirror of Scanner Pro CR FR
+// Same rules as the Scan Trigger desk app (levels_desk_app.py):
+//   * A = previous period close, R = previous period high - low
+//   * FRdwn = current period high so far - R, CRdwn = FRdwn - 50% of R
+//   * SLdwn = Resis (grey cell above the Down row) in the column FRdwn sits in (the Down just above FRdwn)
+//   * TPdwn = DS of the Down just below FRdwn (the 0.382 DS when that would be the 1st or 2nd DS cell);
+//     once CRdwn is activated it locks to the DS whose cross activated it
+//   * CRdwn activates (purple) when price trades below that DS and the DS is lower than the 0.382 DS;
+//     CRdwn reached (yellow) when price trades at or below CRdwn
+// CRdwn and SLdwn lines appear only once CRdwn is activated.
+// Periods are built from daily bars: use a daily or intraday chart.
+indicator("Scanner Pro Dwn CRdwn FRdwn", shorttitle="Scanner Pro Dwn", overlay=true, max_lines_count=50, max_labels_count=50)
+
+tfIn      = input.string("Auto (chart)", "Timeframe", options=["Auto (chart)", "Daily", "Weekly", "Monthly", "Quarterly", "Half-yearly", "Yearly"], tooltip="Auto follows the chart: minutes, hours and D use Daily; W Weekly; M Monthly; 3M Quarterly; 6M Half-yearly; 12M Yearly")
+tickIn    = input.float(0.05, "Tick size (price rounding)", minval=0.0001, step=0.01)
+showCard  = input.bool(true, "Scanner Pro Dwn card", group="Tables", inline="card")
+cardPos   = input.string("Bottom right", "", options=["Top right", "Middle right", "Bottom right", "Top left", "Middle left", "Bottom left"], group="Tables", inline="card")
+txtSize   = input.string("Large", "Text size", options=["Small", "Normal", "Large", "Huge"], group="Tables")
+lineScope = input.string("Current period", "CRdwn / SLdwn lines", options=["Current period", "Full history", "Off"], group="Chart")
+showTags  = input.bool(true, "Value tags at the line end", group="Chart")
+lineW     = input.int(3, "Line width", minval=1, maxval=6, group="Chart")
+themeSel  = input.string("Auto", "Colours", options=["Auto", "Light", "Dark"], group="Chart")
+
+// ---- theme: follow the chart background unless set ----
+bgc    = chart.bg_color
+lum    = 0.299 * color.r(bgc) + 0.587 * color.g(bgc) + 0.114 * color.b(bgc)
+isDark = themeSel == "Dark" or (themeSel == "Auto" and lum < 128)
+
+// ---- app colours (light theme / dark theme from the app CSS) ----
+cPanel   = isDark ? #111a2e : #ffffff
+cLine    = isDark ? #223052 : #e7e9ee
+cInk     = isDark ? #e6ebf5 : #101828
+cMute    = isDark ? #8b96b3 : #667085
+cGold    = isDark ? #c9a227 : #b54708
+cUp      = isDark ? #2e8b3d : #17803d
+cDn      = isDark ? #d0342c : #d92d20
+cGrey    = isDark ? #2a3553 : #eef2f6
+cGreyInk = isDark ? #c7cfe2 : #344054
+cAnchor  = isDark ? #5b4bd6 : #6941c6
+cBdp     = isDark ? #1e88e5 : #1570ef
+cWdp     = isDark ? #fb8c00 : #dc6803
+cHl      = isDark ? #c9a227 : #f5c451
+cHlInk   = isDark ? #111111 : #1a1d26
+cRspBg   = isDark ? #7a271a : #fda29b
+cRspInk  = isDark ? #fee4e2 : #7a271a
+cFr      = isDark ? #4ade80 : #067647
+cCrHit   = #ffd60a
+cHot     = isDark ? #c084fc : #6941c6
+cHotInk  = isDark ? #1a1030 : #ffffff
+cDone    = isDark ? #2dd4bf : #0f766e
+cDoneInk = isDark ? #04221f : #ffffff
+cFail    = isDark ? #ff4d43 : #d92d20
+cFailInk = isDark ? #2a0c0c : #ffffff
+cHead    = isDark ? #16213a : #f8fafc
+
+// Auto: intraday and D -> Daily, W -> Weekly, M / 2M -> Monthly, 3M to 5M -> Quarterly, 6M to 11M -> Half-yearly, 12M -> Yearly
+// timeframe.main_period is the chart's own timeframe, also inside request.security (where the period walk runs)
+chartSec = timeframe.in_seconds(timeframe.main_period)
+monthSec = timeframe.in_seconds("M")
+autoTf = chartSec <= 86400 ? "Daily" : chartSec < monthSec * 0.9 ? "Weekly" : chartSec < monthSec * 2.9 ? "Monthly" : chartSec < monthSec * 5.9 ? "Quarterly" : chartSec < monthSec * 11.9 ? "Half-yearly" : "Yearly"
+tfSel = tfIn == "Auto (chart)" ? autoTf : tfIn
+
+tfStr = switch tfSel
+    "Daily"       => "D"
+    "Weekly"      => "W"
+    "Monthly"     => "M"
+    "Quarterly"   => "3M"
+    "Half-yearly" => "6M"
+    => "12M"
+posOf(s) =>
+    switch s
+        "Top right"     => position.top_right
+        "Middle right"  => position.middle_right
+        "Bottom right"  => position.bottom_right
+        "Top left"      => position.top_left
+        "Middle left"   => position.middle_left
+        "Bottom left"   => position.bottom_left
+        => position.bottom_center
+tsz = switch txtSize
+    "Small"  => size.small
+    "Normal" => size.normal
+    "Huge"   => size.huge
+    => size.large
+// one step smaller, for labels and footers
+tszSub = switch txtSize
+    "Small"  => size.small
+    "Normal" => size.small
+    "Huge"   => size.large
+    => size.normal
+isDaily = tfSel == "Daily"
+fRatio  = isDaily ? 0.118 : 0.146
+tick    = tickIn
+
+// ---- level grid (same as compute() in the app) ----
+r05(x, t) =>
+    na(x) ? na : math.round(math.round(x / t) * t, 2)
+
+lad(j, f) =>
+    switch j
+        0 => 0.0
+        1 => f
+        2 => 0.236
+        3 => 0.382
+        4 => 0.618
+        5 => 1.0
+        6 => 1.272
+        7 => 1.618
+        8 => 2.618
+        => 4.236
+
+mainAt(A, R, f, sgn, j) =>
+    math.abs(A + sgn * R * lad(j, f))
+
+// column c = 0..7. sgn = 1 for the UP side, -1 for the DOWN side
+cellMain(A, R, f, sgn, t, c) =>
+    r05(mainAt(A, R, f, sgn, c + 1), t)
+
+cellOuter(A, R, f, daily, sgn, t, c) =>
+    i = c + 1
+    m = mainAt(A, R, f, sgn, i)
+    k = (not daily or i == 2) ? A * 0.00073 : 0.0
+    o = i == 2 ? m + sgn * k : m + 0.382 * (mainAt(A, R, f, sgn, i + 1) - m) + sgn * k
+    r05(o, t)
+
+cellInner(A, R, f, daily, sgn, t, c) =>
+    i = c + 1
+    m = mainAt(A, R, f, sgn, i)
+    k = (not daily or i == 2) ? A * 0.00073 : 0.0
+    n = i == 2 ? m - sgn * k : i == 1 ? m + 0.764 * (mainAt(A, R, f, sgn, 0) - m) - sgn * k : m + 0.382 * (mainAt(A, R, f, sgn, i - 1) - m) - sgn * k
+    r05(n, t)
+
+// ---- Down side helpers (mirror of the UP side) ----
+// Down[c] = cellMain(..., -1, c), DS[c] = cellOuter(..., -1, c), Resis[c] = cellInner(..., -1, c)
+// the Down column FRdwn sits in (Down[c] >= FRdwn > Down[c+1]); na above the first Down
+frColumnDn(A, R, f, t, frd) =>
+    int res = na
+    for c = 0 to 7
+        hi = cellMain(A, R, f, -1, t, c)
+        lo = c < 7 ? cellMain(A, R, f, -1, t, c + 1) : na
+        if frd <= hi and (na(lo) or frd > lo)
+            res := c
+            break
+    res
+
+// DS of the Down just below FRdwn (below the last Down: that Down's own DS)
+lowerDS(A, R, f, daily, t, col) =>
+    na(col) ? na : col < 7 ? cellOuter(A, R, f, daily, -1, t, col + 1) : cellOuter(A, R, f, daily, -1, t, col)
+
+// ---- period walk on daily bars (runs inside request.security on "D") ----
+calcDn() =>
+    var float runLow  = na
+    var float runHigh = na
+    var float pC = na
+    var float pH = na
+    var float pL = na
+    var bool  crossed = false
+    var float trig    = na
+    var bool  reached = false
+    prevClose = close[1]
+    newP = timeframe.change(tfStr) and not na(runHigh)
+    if newP
+        pH  := runHigh
+        pL  := runLow
+        pC  := prevClose
+        runLow  := na
+        runHigh := na
+        crossed := false
+        trig    := na
+        reached := false
+    runLow  := na(runLow)  ? low  : math.min(runLow, low)
+    runHigh := na(runHigh) ? high : math.max(runHigh, high)
+    if not na(pC)
+        A   = math.round(pC, 2)
+        R   = math.round(pH - pL, 2)
+        frd = r05(runHigh - R, tick)
+        col = frColumnDn(A, R, fRatio, tick, frd)
+        trg = lowerDS(A, R, fRatio, isDaily, tick, col)
+        // CRdwn activated (purple): price trades below the DS under FRdwn, when that DS is lower than the 0.382 DS
+        if not na(trg) and trg < cellOuter(A, R, fRatio, isDaily, -1, tick, 2) and low < trg
+            if not crossed
+                trig := trg
+            crossed := true
+        // CRdwn reached (yellow): price trades at or below the CRdwn in force at that moment
+        if low <= r05(runHigh - 1.5 * R, tick) + 0.000001
+            reached := true
+    [pC, pH, pL, runHigh, crossed, trig, reached]
+
+[pC, pH, pL, curHigh, crossed, trigFirst, reached] = request.security(syminfo.tickerid, "D", calcDn(), lookahead=barmerge.lookahead_off)
+
+// ---- live values ----
+fineTf = timeframe.isintraday or timeframe.isdaily
+ltp    = close
+A      = math.round(pC, 2)
+R      = math.round(pH - pL, 2)
+pHigh  = fineTf ? math.max(curHigh, high) : curHigh
+frd    = na(pC) ? na : r05(pHigh - R, tick)
+crd    = na(pC) ? na : r05(frd - 0.5 * R, tick)
+colD   = na(pC) ? na : frColumnDn(A, R, fRatio, tick, frd)
+// TPdwn: locked DS once activated, else the DS of the Down just below FRdwn; never the 1st or 2nd DS cell
+dsCol  = na(colD) ? 0 : colD < 7 ? colD + 1 : colD
+tpd    = na(pC) ? na : crossed ? trigFirst : cellOuter(A, R, fRatio, isDaily, -1, tick, math.max(dsCol, 2))
+sld    = na(colD) ? na : cellInner(A, R, fRatio, isDaily, -1, tick, colD)
+purple = crossed and not reached
+
+// status: mirror of the Scanner Pro card names and colours
+string badge = "above FRdwn"
+color  bBg   = cGrey
+color  bTx   = cMute
+color  crCol = cDone
+if reached
+    badge := "CRdwn reached"
+    bBg   := cCrHit
+    bTx   := #111111
+    crCol := cCrHit
+else if purple
+    badge := "CRdwn triggered"
+    bBg   := cHot
+    bTx   := cHotInk
+    crCol := cHot
+else if ltp < frd
+    badge := "below FRdwn"
+    bBg   := cGrey
+    bTx   := cInk
+
+fmt(v) =>
+    na(v) ? "-" : str.tostring(v, "#,##0.00")
+
+// ---- CRdwn and SLdwn lines: only once CRdwn is activated ----
+newPeriod = timeframe.change(tfStr)
+sameTf    = timeframe.in_seconds() >= timeframe.in_seconds(tfStr)
+cut       = newPeriod and not sameTf
+hist      = lineScope == "Full history"
+act       = crossed
+plot(act and hist and not sameTf and not cut ? crd : na, "CRdwn", color=cDone, linewidth=lineW, style=plot.style_linebr, display=display.pane)
+plot(act and hist and not sameTf and not cut ? sld : na, "SLdwn", color=cDn,   linewidth=lineW, style=plot.style_linebr, display=display.pane)
+plot(act and hist and sameTf ? crd : na, "CRdwn (step)", color=cDone, linewidth=lineW, style=plot.style_stepline, display=display.pane)
+plot(act and hist and sameTf ? sld : na, "SLdwn (step)", color=cDn,   linewidth=lineW, style=plot.style_stepline, display=display.pane)
+plot(act and lineScope != "Off" ? crd : na, "CRdwn value", color=crCol, display=display.price_scale)
+plot(act and lineScope != "Off" ? sld : na, "SLdwn value", color=cDn,   display=display.price_scale)
+
+var int periodBar = na
+if newPeriod
+    periodBar := bar_index
+var line  crLn  = na
+var line  slLn  = na
+var label crTag = na
+var label slTag = na
+if barstate.islast
+    line.delete(crLn)
+    line.delete(slLn)
+    label.delete(crTag)
+    label.delete(slTag)
+    x0 = sameTf ? bar_index - 1 : (na(periodBar) ? bar_index - 20 : periodBar)
+    if act and lineScope == "Current period"
+        if not na(crd)
+            crLn := line.new(x0, crd, bar_index, crd, color=crCol, width=lineW, extend=extend.right)
+        if not na(sld)
+            slLn := line.new(x0, sld, bar_index, sld, color=cDn, width=lineW, extend=extend.right)
+    if act and showTags and lineScope != "Off"
+        if not na(crd)
+            crTag := label.new(bar_index + 3, crd, "CRdwn  " + fmt(crd), style=label.style_label_left, color=crCol, textcolor=reached ? #111111 : color.white, size=size.normal)
+        if not na(sld)
+            slTag := label.new(bar_index + 3, sld, "SLdwn  " + fmt(sld), style=label.style_label_left, color=cDn, textcolor=color.white, size=size.normal)
+
+// ---- Scanner Pro Dwn card ----
+var table card = table.new(posOf(cardPos), 2, 8, bgcolor=cPanel, frame_color=cLine, frame_width=1, border_color=cPanel, border_width=1)
+
+kv(r, k, v, vc, vbg) =>
+    table.cell(card, 0, r, k, text_color=cMute, text_size=tsz, text_halign=text.align_left)
+    table.cell(card, 1, r, v, text_color=vc, bgcolor=vbg, text_size=tsz, text_halign=text.align_right, text_formatting=text.format_bold)
+
+if barstate.islast
+    table.clear(card, 0, 0, 1, 7)
+    if showCard
+        table.cell(card, 0, 0, syminfo.ticker, text_color=cInk, bgcolor=cHead, text_size=tsz, text_halign=text.align_left, text_formatting=text.format_bold)
+        table.cell(card, 1, 0, badge, text_color=bTx, bgcolor=bBg, text_size=tsz, text_formatting=text.format_bold)
+        if na(pC)
+            table.cell(card, 0, 1, "Not enough history for " + tfSel, text_color=cMute, text_size=tsz)
+            table.merge_cells(card, 0, 1, 1, 1)
+        else
+            crTx = reached ? #111111 : purple ? cHot : cInk
+            crBg = reached ? cCrHit : cPanel
+            kv(1, "Price", fmt(ltp), cInk, cPanel)
+            kv(2, "FRdwn", fmt(frd), cDn, cPanel)
+            kv(3, "CRdwn", fmt(crd), crTx, crBg)
+            kv(4, "SLdwn", na(sld) ? "none - FRdwn above 1st Down" : fmt(sld), na(sld) ? cMute : cDn, cPanel)
+            kv(5, "TPdwn", fmt(tpd), crossed ? cHot : cInk, cPanel)
+            table.cell(card, 0, 6, tfSel + (crossed ? " - DS crossed, lines on" : " - lines show once CRdwn activates"), text_color=cMute, text_size=tszSub, text_halign=text.align_left)
+            table.merge_cells(card, 0, 6, 1, 6)
+
+alertcondition(crossed and not crossed[1], "CRdwn activated", "{{ticker}} CRdwn activated")
+alertcondition(ta.crossunder(low, crd), "CRdwn reached", "{{ticker}} reached CRdwn")
+alertcondition(ta.crossover(high, sld), "SLdwn broken", "{{ticker}} broke above SLdwn")
