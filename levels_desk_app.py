@@ -654,15 +654,22 @@ class DataSource:
         return False
     def tp_live(self, L: TFLevels | None) -> float | None:
         """TP shown on the table: the CB that turned CR purple once crossed, otherwise the live higher CB.
-        When FR is still below the first UP level, the first UP's CB is the next one above FR."""
-        if L is None:
+        When FR is still below the first UP level, the first UP's CB is the next one above FR.
+        If that lands on the 1st or 2nd CB cell, the 3rd CB cell (0.382 column) is used instead. Mirror of tp_dn_live."""
+        if L is None or not L.up:
             return None
         if self.cr_crossed(L):
             return self.cr_trigger_price(L)
-        t = self.cr_trigger(L)
-        if t is None and L.up and self.full_range(L) is not None:
-            t = L.up[0][0]
-        return t
+        if self.full_range(L) is None:
+            return None
+        b = self.fr_bracket(L)
+        if b is None:
+            col = 0
+        else:
+            col = b[0] + 1 if b[3] is not None else b[0]
+        if col < 2 and len(L.up) > 2:
+            col = 2
+        return L.up[col][0]
     def cr_trigger_price(self, L: TFLevels | None) -> float | None:
         """The higher CB whose cross first turned CR purple. None until that cross."""
         if L is None:
@@ -2567,7 +2574,7 @@ def main_ui():
                                 tip = f' data-formula="{formula.replace(chr(34), "&quot;")}"' if formula else ''
                                 return f'<span{kind}><i>{label}</i><b class="num {cls} mag"{tip}>{value}</b></span>'
                             fr_now = src.full_range(L)
-                            widgets[key]['meta'].set_content('<div class="meta">' + stat('Anchor', fmt(L.anchor)) + stat('Range', fmt(L.rng)) + stat('FR', fmt(fr_now), 'fr', f'{low_name} low {fmt(p_low)} + range {fmt(L.rng)}') + stat('CR', fmt(src.compulsory_range(L)), 'crhit' if src.cr_reached(L) else ('cr' if src.cr_crossed(L) else 'crw'), f'{cr_where}. CR = FR {fmt(fr_now)} + 50% of range {fmt(L.rng)}') + stat('FRdwn', fmt(src.full_range_dn(L)), 'frd', f'{low_name} high {fmt(src.period_high(key))} − range {fmt(L.rng)}') + stat('CRdwn', fmt(src.compulsory_range_dn(L)), 'crhit' if src.cr_dn_reached(L) else ('cr' if src.cr_dn_crossed(L) else 'crw'), f'CRdwn = FRdwn {fmt(src.full_range_dn(L))} − 50% of range {fmt(L.rng)}. Purple once price trades below the DS under FRdwn, when that DS is lower than the 0.382 DS ({fmt(L.dn[2][0])})') + stat('TPdwn', fmt(src.tp_dn_live(L)), 'crhit' if src.cr_dn_reached(L) else ('cr' if src.cr_dn_crossed(L) else ''), 'The DS whose cross turned CRdwn purple' if src.cr_dn_crossed(L) else 'Live DS under FRdwn: the DS below the next Down level past FRdwn; the 0.382 DS when that would be the 1st or 2nd DS cell') + stat('High', fmt(L.high)) + stat('Low', fmt(L.low)) + stat('TP', fmt(src.tp_live(L)), 'crhit' if src.cr_reached(L) else ('cr' if src.cr_crossed(L) else ''), 'The higher CB whose cross turned CR purple' if src.cr_crossed(L) else 'Live higher CB: turns purple once price trades above it (when above the 3rd CB cell)') + '<span class="wide slrow">' + stat('Timeframe', period) + (lambda sl, hit: f'<span class="sl{" slhit" if hit else ""}"><i>Stop loss</i><b class="num mag" data-formula="Support in the column FR sits in (below FR)">{fmt(sl)}</b></span>')(L.up[br[0]][2] if br is not None else None, br is not None and src.cr_crossed(L)) + (lambda sl, hit: f'<span class="sl{" slhit" if hit else ""}"><i>Stop loss dwn</i><b class="num mag" data-formula="Resis in the column FRdwn sits in (above FRdwn)">{fmt(sl)}</b></span>')(src.sl_dn(L), src.fr_bracket_dn(L) is not None and src.cr_dn_crossed(L)) + '</span></div>')
+                            widgets[key]['meta'].set_content('<div class="meta">' + stat('Anchor', fmt(L.anchor)) + stat('Range', fmt(L.rng)) + stat('FR', fmt(fr_now), 'fr', f'{low_name} low {fmt(p_low)} + range {fmt(L.rng)}') + stat('CR', fmt(src.compulsory_range(L)), 'crhit' if src.cr_reached(L) else ('cr' if src.cr_crossed(L) else 'crw'), f'{cr_where}. CR = FR {fmt(fr_now)} + 50% of range {fmt(L.rng)}') + stat('FRdwn', fmt(src.full_range_dn(L)), 'frd', f'{low_name} high {fmt(src.period_high(key))} − range {fmt(L.rng)}') + stat('CRdwn', fmt(src.compulsory_range_dn(L)), 'crhit' if src.cr_dn_reached(L) else ('cr' if src.cr_dn_crossed(L) else 'crw'), f'CRdwn = FRdwn {fmt(src.full_range_dn(L))} − 50% of range {fmt(L.rng)}. Purple once price trades below the DS under FRdwn, when that DS is lower than the 0.382 DS ({fmt(L.dn[2][0])})') + stat('TPdwn', fmt(src.tp_dn_live(L)), 'crhit' if src.cr_dn_reached(L) else ('cr' if src.cr_dn_crossed(L) else ''), 'The DS whose cross turned CRdwn purple' if src.cr_dn_crossed(L) else 'Live DS under FRdwn: the DS below the next Down level past FRdwn; the 0.382 DS when that would be the 1st or 2nd DS cell') + stat('High', fmt(L.high)) + stat('Low', fmt(L.low)) + stat('TP', fmt(src.tp_live(L)), 'crhit' if src.cr_reached(L) else ('cr' if src.cr_crossed(L) else ''), 'The higher CB whose cross turned CR purple' if src.cr_crossed(L) else 'Live higher CB: the CB above the next UP level past FR; the 0.382 CB when that would be the 1st or 2nd CB cell. Turns purple once price trades above it (when above the 3rd CB cell)') + '<span class="wide slrow">' + stat('Timeframe', period) + (lambda sl, hit: f'<span class="sl{" slhit" if hit else ""}"><i>Stop loss</i><b class="num mag" data-formula="Support in the column FR sits in (below FR)">{fmt(sl)}</b></span>')(L.up[br[0]][2] if br is not None else None, br is not None and src.cr_crossed(L)) + (lambda sl, hit: f'<span class="sl{" slhit" if hit else ""}"><i>Stop loss dwn</i><b class="num mag" data-formula="Resis in the column FRdwn sits in (above FRdwn)">{fmt(sl)}</b></span>')(src.sl_dn(L), src.fr_bracket_dn(L) is not None and src.cr_dn_crossed(L)) + '</span></div>')
                             red = br[0] if br is not None and src.cr_crossed(L) else None
                             brd = src.fr_bracket_dn(L)
                             red_dn = brd[0] if brd is not None and src.cr_dn_crossed(L) else None
