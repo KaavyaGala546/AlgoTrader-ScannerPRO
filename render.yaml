@@ -3,6 +3,8 @@ services:
     name: scanner-pro-developer
     runtime: docker
     plan: free
+    branch: web
+    autoDeploy: true
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /
