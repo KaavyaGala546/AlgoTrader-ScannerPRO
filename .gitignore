@@ -1,0 +1,4 @@
+auth/
+config.json
+__pycache__/
+scrip_master_cache.csv
