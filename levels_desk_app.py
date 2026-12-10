@@ -2419,7 +2419,24 @@ def main_ui():
             login_screen('CANNOT REACH THE LOGIN SERVER. CHECK YOUR INTERNET.' if _who.get('offline') else '')
             return
         src = DataSource(dhan)
-        state = {'sheet_date': None, 'levels': {}, 'adr': None, 'groups': groups_cache, 'busy': False, 'chart_tf': 'daily', 'chart_zoom': None, 'chart_ins': None, 'theme': 'dark' if cfg.get('theme') == 'dark' else 'light'}
+        if is_web_mode():
+            # web: every visitor keeps their own settings in their own browser
+            prefs = dict(_app.storage.user.get('prefs') or {})
+            def save_prefs():
+                _app.storage.user['prefs'] = dict(prefs)
+            view_store = prefs
+        else:
+            prefs = cfg
+            def save_prefs():
+                save_config(cfg)
+            view_store = DESK_SCAN
+        if prefs.get('auto_refresh') and prefs['auto_refresh'] not in REFRESH_OPTS:
+            prefs['auto_refresh'] = 'Auto · 30 sec'
+        def set_view_pref(key, value):
+            view_store[key] = value
+            if view_store is prefs:
+                save_prefs()
+        state = {'sheet_date': None, 'levels': {}, 'adr': None, 'groups': groups_cache, 'busy': False, 'chart_tf': 'daily', 'chart_zoom': None, 'chart_ins': None, 'theme': 'dark' if prefs.get('theme') == 'dark' else 'light'}
         widgets = {}
         dark_mode = ui.dark_mode(state['theme'] == 'dark')
         def is_dark():
@@ -2621,12 +2638,12 @@ def main_ui():
                 conn_render()
                 render()
         def apply_tables():
-            shown = set(cfg.get('tables_shown', [k for k, _ in TFS]))
+            shown = set(prefs.get('tables_shown', [k for k, _ in TFS]))
             for key, _ in TFS:
                 widgets['cards'][key].set_visibility(key in shown)
                 widgets['tbtn'][key].props(table_tone(key in shown))
         def toggle_table(key):
-            shown = set(cfg.get('tables_shown', [k for k, _ in TFS]))
+            shown = set(prefs.get('tables_shown', [k for k, _ in TFS]))
             if key == '__all__':
                 shown = {k for k, _ in TFS}
             else:
@@ -2637,13 +2654,13 @@ def main_ui():
                         shown.discard(key)
                     else:
                         shown.add(key)
-            cfg['tables_shown'] = [k for k, _ in TFS if k in shown]
-            save_config(cfg)
+            prefs['tables_shown'] = [k for k, _ in TFS if k in shown]
+            save_prefs()
             apply_tables()
         def set_auto(label):
             secs = REFRESH_OPTS.get(label, 30)
-            cfg['auto_refresh'] = label
-            save_config(cfg)
+            prefs['auto_refresh'] = label
+            save_prefs()
             t = widgets.get('ltp_timer')
             if t:
                 if secs > 0:
@@ -2660,8 +2677,8 @@ def main_ui():
                     ui.label('Dhan API login').classes('text-lg font-semibold')
                     ui.label('Client ID + PIN + TOTP secret generate a 24-hour token; the app renews it before expiry. Enable TOTP in Dhan Web → DhanHQ Trading APIs and paste the secret shown beside the QR code. Stored only in config.json on this machine.').classes('meta')
                     cid = ui.input('Client ID', value=str(cfg.get('client_id', ''))).classes('w-full')
-                    pin = ui.input('PIN', value=str(cfg.get('pin', '')), password=True, password_toggle_button=True).classes('w-full')
-                    sec = ui.input('TOTP secret (base32, from the QR code)', value=cfg.get('totp_secret', ''), password=True, password_toggle_button=True).classes('w-full')
+                    pin = ui.input('PIN', placeholder='Saved. Leave blank to keep it.' if cfg.get('pin') else '', password=True, password_toggle_button=True).classes('w-full')
+                    sec = ui.input('TOTP secret (base32, from the QR code)', placeholder='Saved. Leave blank to keep it.' if cfg.get('totp_secret') else '', password=True, password_toggle_button=True).classes('w-full')
                     auto = ui.checkbox('Connect automatically on start and keep connected', value=cfg.get('auto_connect', True))
                     ui.separator().classes('my-1')
                     ui.label('Locked out by \'too many attempts\'? Generate a token on Dhan Web (DhanHQ Trading APIs → Access Token) and paste it here — it works immediately, no TOTP login needed.').classes('meta')
@@ -2697,8 +2714,10 @@ def main_ui():
                     def save(connect: bool):
                         # ***<module>.main_ui.settings_dialog.save: Failure: Different bytecode
                         cfg['client_id'] = cid.value.strip()
-                        cfg['pin'] = pin.value.strip()
-                        cfg['totp_secret'] = sec.value.strip().replace(' ', '')
+                        if (pin.value or '').strip():
+                            cfg['pin'] = pin.value.strip()
+                        if (sec.value or '').strip():
+                            cfg['totp_secret'] = sec.value.strip().replace(' ', '')
                         cfg['auto_connect'] = auto.value
                         save_config(cfg)
                         dhan.cfg = cfg
@@ -2792,9 +2811,9 @@ else bootLoupe();
         DESK_SCAN.setdefault('shelf', {'scan': {}, 'bdp': {}, 'sb': {}})
         DESK_SCAN.setdefault('partial', {'scan': {}, 'bdp': {}, 'sb': {}})
         DESK_SCAN.setdefault('expected', 0)
-        scan = {'frames': DESK_SCAN['frames'], 'names': DESK_SCAN['names'], 'tf': DESK_SCAN.get('tf') or 'daily', 'busy': False, 'quoting': False, 'open': False, 'stop': False, 'runner': None, 'progress': '', 'shelf': DESK_SCAN['shelf'], 'partial': DESK_SCAN['partial'], 'expected': DESK_SCAN.get('expected', 0)}
-        sbscan = {'tf': DESK_SCAN.get('sb_tf') or 'daily', 'busy': False, 'open': False}
-        bdpscan = {'tf': DESK_SCAN.get('bdp_tf') or 'daily', 'busy': False, 'open': False}
+        scan = {'frames': DESK_SCAN['frames'], 'names': DESK_SCAN['names'], 'tf': view_store.get('tf') or 'daily', 'busy': False, 'quoting': False, 'open': False, 'stop': False, 'runner': None, 'progress': '', 'shelf': DESK_SCAN['shelf'], 'partial': DESK_SCAN['partial'], 'expected': DESK_SCAN.get('expected', 0)}
+        sbscan = {'tf': view_store.get('sb_tf') or 'daily', 'busy': False, 'open': False}
+        bdpscan = {'tf': view_store.get('bdp_tf') or 'daily', 'busy': False, 'open': False}
         def shelf_label(which):
             if which == 'sb':
                 return dict(SB_TFS).get(sbscan['tf'], 'Daily')
@@ -2867,7 +2886,7 @@ else bootLoupe();
                 html = sb_scanner_html(rows, dict(SB_TFS).get(tf, tf), len(scan['frames']))
                 body = widgets.get('sb_body')
             else:
-                html = scanner_html(rows, dict(TFS)[tf], len(scan['frames']), DESK_SCAN.get('scan_order', 'az'))
+                html = scanner_html(rows, dict(TFS)[tf], len(scan['frames']), view_store.get('scan_order', 'az'))
                 body = widgets.get('scan_body')
             if body is None:
                 return False
@@ -2964,7 +2983,7 @@ else bootLoupe();
                 b.props(f"dense unelevated no-caps {tone_props(on, 'blue')}")
         async def pick(tf):
             scan['tf'] = tf
-            DESK_SCAN['tf'] = tf
+            set_view_pref('tf', tf)
             paint_tf()
             if scan.get('runner') == 'scan' and scan['busy']:
                 mark_section('scan')
@@ -2976,7 +2995,7 @@ else bootLoupe();
             show_filter('scan')
         async def pick_sb(tf):
             sbscan['tf'] = tf
-            DESK_SCAN['sb_tf'] = tf
+            set_view_pref('sb_tf', tf)
             paint_sb_tf()
             if scan.get('runner') == 'sb' and sbscan['busy']:
                 mark_section('sb')
@@ -2988,7 +3007,7 @@ else bootLoupe();
             show_filter('sb')
         async def pick_bdp(tf):
             bdpscan['tf'] = tf
-            DESK_SCAN['bdp_tf'] = tf
+            set_view_pref('bdp_tf', tf)
             paint_bdp_tf()
             if scan.get('runner') == 'bdp' and bdpscan['busy']:
                 mark_section('bdp')
@@ -3132,7 +3151,7 @@ else bootLoupe();
             scan['open'] = which == 'scan'
             bdpscan['open'] = which == 'bdp'
             sbscan['open'] = which == 'sb'
-            DESK_SCAN['view'] = which
+            set_view_pref('view', which)
             for key, on in (('scan_panel', which == 'scan'), ('bdp_panel', which == 'bdp'), ('sb_panel', which == 'sb'), ('ath_panel', which == 'ath'), ('hs_panel', which == 'hs')):
                 panel = widgets.get(key)
                 if panel is not None:
@@ -3213,11 +3232,11 @@ else bootLoupe();
                             dlg.open()
                         ui.button('Summary', icon='description', on_click=open_summary).props('outline color=purple no-caps').tooltip('Purple and white stocks A–Z with FR, TP, CR, SL — print or download')
                         def toggle_order(e):
-                            DESK_SCAN['scan_order'] = 'az' if e.value else 'pct'
+                            set_view_pref('scan_order', 'az' if e.value else 'pct')
                             paint_shelf('scan')
                         with ui.row().classes('items-center no-wrap sortsw').tooltip('A–Z keeps the colour groups (purple, white, CR reached, CR failed) and sorts each group by name. % to CR is the original order.'):
                             ui.label('% to CR').classes('sortlbl')
-                            widgets['scan_order'] = ui.switch(value=DESK_SCAN.get('scan_order', 'az') == 'az', on_change=toggle_order).props('color=purple keep-color dense')
+                            widgets['scan_order'] = ui.switch(value=view_store.get('scan_order', 'az') == 'az', on_change=toggle_order).props('color=purple keep-color dense')
                             ui.label('A–Z').classes('sortlbl')
                         widgets['scan_stop'].set_visibility(False)
                         ui.button('Overview', on_click=lambda: show_view(None)).props('flat color=grey no-caps')
@@ -3576,8 +3595,8 @@ else bootLoupe();
                     sel.props(remove='dark')
         def toggle_theme():
             state['theme'] = 'light' if is_dark() else 'dark'
-            cfg['theme'] = state['theme']
-            save_config(cfg)
+            prefs['theme'] = state['theme']
+            save_prefs()
             apply_theme()
             paint_chart()
         with ui.element('div').classes('shell'):
@@ -3599,7 +3618,7 @@ else bootLoupe();
                     if AUTH_ENABLED:
                         ui.button(icon='logout', on_click=do_logout).props('flat dense round color=grey-8').tooltip(f"Signed in as {_who.get('name', '')} · Sign out")
                     widgets['theme_btn'] = ui.button(icon='dark_mode', on_click=toggle_theme).props('outline no-caps dense color=grey-8 text-color=grey-9 icon=dark_mode aria-label=Theme').classes('themebtn').tooltip('Switch between light and the original dark desk')
-                    widgets['auto'] = ui.select(list(REFRESH_OPTS), value=cfg.get('auto_refresh', 'Auto · 30 sec'), on_change=lambda e: set_auto(e.value)).props('outlined dense options-dense').tooltip('Auto-refresh interval')
+                    widgets['auto'] = ui.select(list(REFRESH_OPTS), value=prefs.get('auto_refresh', 'Auto · 30 sec'), on_change=lambda e: set_auto(e.value)).props('outlined dense options-dense').tooltip('Auto-refresh interval')
                     widgets['refresh'] = ui.button(icon='refresh', on_click=lambda: (setattr(dhan, 'last_error', ''), conn_render(), refresh_history(), refresh_ltp())).props('unelevated round color=primary dense text-color=white size=sm').tooltip('Refresh history + price')
             mount_scanners()
             with ui.element('div').classes('maincol') as maincol:
@@ -3620,7 +3639,7 @@ else bootLoupe();
                             with ui.element('div').classes('tsel'):
                                 ui.html('<span class=\"lbl\">Tables</span>')
                                 widgets['tbtn'] = {}
-                                shown = set(cfg.get('tables_shown', [k for k, _ in TFS]))
+                                shown = set(prefs.get('tables_shown', [k for k, _ in TFS]))
                                 for key, name in TFS:
                                     widgets['tbtn'][key] = ui.button(name, on_click=lambda e, k=key: toggle_table(k)).props(f"dense unelevated no-caps {table_tone(key in shown)}")
                                 widgets['allbtn'] = ui.button('All', on_click=lambda: toggle_table('__all__')).props('dense flat no-caps color=grey-8')
@@ -3655,12 +3674,12 @@ else bootLoupe();
                                 ui.separator().classes('my-1')
                                 widgets['adr'] = ui.html('')
                 ui.html('<div class=\"legend foot\"><span title=\"the two cells nearest to the live price\"><i style=\"background:var(--hl)\"></i>nearest level below / above price</span><span title=\"grid cell closest to the BDP and to the WDP value\"><i style=\"background:#fff;box-shadow:inset 0 0 0 1.5px #101828\"></i>cell nearest to BDP / WDP</span><span title=\"BDP = previous High − 38.2% of range; highest of the last 2 periods\"><i style=\"background:var(--bdp)\"></i>BDP = High − 38.2% range</span><span title=\"WDP = previous Low + 38.2% of range; lowest of the last 2 periods\"><i style=\"background:var(--wdp)\"></i>WDP = Low + 38.2% range</span></div>').classes('w-full band')
-        if DESK_SCAN.get('view') in ('scan', 'bdp', 'sb', 'ath', 'hs'):
+        if view_store.get('view') in ('scan', 'bdp', 'sb', 'ath', 'hs'):
             try:  # a remembered view must never stop the page from loading
-                show_view(DESK_SCAN['view'])
+                show_view(view_store['view'])
             except Exception as exc:
-                print(f'[view] could not reopen {DESK_SCAN.get("view")!r}, showing Overview: {exc!r}', flush=True)
-                DESK_SCAN['view'] = None
+                print(f'[view] could not reopen {view_store.get("view")!r}, showing Overview: {exc!r}', flush=True)
+                set_view_pref('view', None)
                 try:
                     show_view(None)
                 except Exception:
@@ -3707,7 +3726,7 @@ else bootLoupe();
         nifty = next((i.label for i in state['groups']['INDEX'] if i.symbol.upper() in ['NIFTY 50', 'NIFTY']), None)
         if nifty:
             widgets['sel']['INDEX'].set_value(nifty)
-        secs0 = REFRESH_OPTS.get(cfg.get('auto_refresh', 'Auto · 30 sec'), LTP_EVERY_SEC)
+        secs0 = REFRESH_OPTS.get(prefs.get('auto_refresh', 'Auto · 30 sec'), LTP_EVERY_SEC)
         widgets['ltp_timer'] = ui.timer(secs0 if secs0 > 0 else 30, refresh_ltp, active=secs0 > 0)
         ui.timer(HIST_EVERY_MIN * 60, refresh_history)
     def free_port(start):
